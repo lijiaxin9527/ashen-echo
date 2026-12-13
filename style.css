@@ -60,6 +60,11 @@ p{margin:8px 0}
 .unlock.locked{opacity:.45;cursor:not-allowed}
 
 .kit-desc{font-size:10.5px;color:var(--muted);letter-spacing:.06em;margin-top:7px;line-height:1.6}
+.contracts-wrap{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:16px;font-size:11px;color:var(--muted);letter-spacing:.12em}
+.contracts{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
+.contract{width:26px;height:26px;border:1px solid var(--line);background:rgba(10,12,16,.6);color:var(--muted);font-size:10px;cursor:pointer;border-radius:2px}
+.contract:hover{border-color:var(--gold);color:var(--ink)}
+.contract.active{background:rgba(194,58,68,.3);border-color:var(--blood);color:#ffd6b8}
 .title-foot{margin-top:28px;font-size:11px;color:var(--muted);letter-spacing:.08em;line-height:1.9}
 
 .panel{width:min(560px,92vw);background:var(--panel);border:1px solid var(--line);padding:34px 36px;

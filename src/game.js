@@ -69,6 +69,15 @@ const KITS = {
       c: { name: '圣辉护盾', glyph: '盾', cd: 9 },
     },
   },
+  blood: {
+    name: '血契者',
+    desc: '卖血换伤、荆棘反伤、钟摆陷阱',
+    skills: {
+      q: { name: '血契', glyph: '契', cd: 10 },
+      e: { name: '荆棘回响', glyph: '棘', cd: 9 },
+      c: { name: '钟摆陷阱', glyph: '钟', cd: 8 },
+    },
+  },
 };
 
 const ROOMS = [
@@ -85,6 +94,7 @@ const ROOMS = [
   { name: '无面画廊', kicker: '第三层 · 星骸深井', type: 'elite', rune: '#8a5cff', enemies: [['monk', 0, -3], ['mirror', -5, 0], ['archer', 5, -4]] },
   { name: '星骸黑市', kicker: '第三层 · 黑市', type: 'shop', rune: '#8a5cff', enemies: [] },
   { name: '余烬圣所', kicker: '第三层 · 星骸深井', type: 'rest', rune: '#ffb060', enemies: [] },
+  { name: '双生回廊', kicker: '第三层 · 终末', type: 'boss', rune: '#6fa8c9', enemies: [] },
   { name: '收藏家展廊', kicker: '第三层 · 终末', type: 'boss', rune: '#8a5cff', enemies: [] },
   { name: '卡尔杜恩之眼', kicker: '第三层 · 终局', type: 'boss', rune: '#ffd27a', enemies: [] },
 ];
@@ -142,6 +152,7 @@ export class Game {
     this.firePatches = [];
     this.iceFields = [];
     this.poisonClouds = [];
+    this.traps = [];
     this.spikeAnims = [];
     this.boss = null;
     this.arena = null;
@@ -163,6 +174,7 @@ export class Game {
     this.ui.bindButtons({
       start: () => this.startRun('ember'),
       startPlague: () => this.startRun('plague'),
+      startBlood: () => this.startRun('blood'),
       again: () => this.startRun(this.lastKit || 'ember'),
       menu: () => this.toMenu(),
       resume: () => this.togglePause(false),
@@ -190,7 +202,7 @@ export class Game {
       const raw = localStorage.getItem(META_KEY);
       if (raw) { const m = JSON.parse(raw); return { ember: 0, best: 0, unlocks: [], ...m }; }
     } catch (e) {}
-    return { ember: 0, best: 0, unlocks: [] };
+    return { ember: 0, best: 0, unlocks: [], contract: 0 };
   }
 
   saveMeta() {
@@ -198,7 +210,7 @@ export class Game {
   }
 
   emberEarned(win) {
-    let e = 12 + this.kills * 1.5 + this.roomIndex * 6 + (win ? 45 : 0);
+    let e = 12 + this.kills * 1.5 + this.roomIndex * 6 + (win ? 45 : 0) + (this.contract || 0) * 6;
     if (this.meta.unlocks.includes('emberGain')) e *= 1.25;
     return Math.max(5, Math.round(e));
   }
@@ -206,6 +218,12 @@ export class Game {
   renderTitleMeta() {
     document.getElementById('meta-ember').textContent = Math.floor(this.meta.ember);
     document.getElementById('meta-depth').textContent = this.meta.best > 0 ? `第 ${this.meta.best} 间` : '未深入';
+    this.ui.renderContracts(this.meta, (n) => {
+      this.meta.contract = n;
+      this.saveMeta();
+      this.audio.play('ui');
+      this.renderTitleMeta();
+    });
     const wrap = document.getElementById('unlocks');
     wrap.innerHTML = '';
     for (const u of UNLOCKS) {
@@ -253,6 +271,8 @@ export class Game {
     this.firePatches.length = 0;
     this.iceFields.length = 0;
     this.poisonClouds.length = 0;
+    this.traps.forEach((t) => this.scene.remove(t.mesh));
+    this.traps.length = 0;
     this.spikeAnims.forEach((s) => this.scene.remove(s.group));
     this.spikeAnims.length = 0;
     this.vfx.clear();
@@ -264,6 +284,7 @@ export class Game {
 
   startRun(kit = 'ember') {
     this.lastKit = kit;
+    this.contract = this.meta.contract || 0;
     this.audio.unlock();
     this.audio.startAmbient();
     this.clearRun();
@@ -322,6 +343,8 @@ export class Game {
     this.firePatches.length = 0;
     this.iceFields.length = 0;
     this.poisonClouds.length = 0;
+    this.traps.forEach((t) => this.scene.remove(t.mesh));
+    this.traps.length = 0;
     this.arena?.dispose();
     this.arena = buildArena(this.scene, { rune: room.rune, noTex: this.qp.has('notex') });
     this.applyDebugFlags();
@@ -387,7 +410,10 @@ export class Game {
   }
 
   spawnEnemy(type, pos, opts) {
-    const e = new Enemy(this, type, pos, opts);
+    const mul = 1 + (this.contract || 0) * 0.08;
+    const e = new Enemy(this, type, pos, { ...opts, hpMul: (opts?.hpMul || 1) * mul });
+    e.damage *= 1 + (this.contract || 0) * 0.05;
+    if (this.contract) e.maxHp = e.hp = e.maxHp;
     this.enemies.push(e);
     return e;
   }
@@ -396,9 +422,10 @@ export class Game {
     const idx = this.roomIndex;
     let variant = 'pendulum', hp = 1650;
     if (idx === 8) { variant = 'plague'; hp = 2400; }
-    else if (idx === 13) { variant = 'collector'; hp = 3000; }
-    else if (idx === 14) { variant = 'eye'; hp = 3600; }
-    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5), { variant, hp });
+    else if (idx === 13) { variant = 'twin'; hp = 2700; }
+    else if (idx === 14) { variant = 'collector'; hp = 3000; }
+    else if (idx === 15) { variant = 'eye'; hp = 3600; }
+    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5), { variant, hp: Math.round(hp * (1 + (this.contract || 0) * 0.06)) });
     this.enemies.push(this.boss);
     this.ui.setBossBar(this.boss);
   }
@@ -617,9 +644,9 @@ export class Game {
 
   // ---------------------------------------------------------------- loot
   kitMechanics(kit) {
-    return kit === 'plague'
-      ? ['conductive', 'plagueSeed', 'shieldBurst', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'guard']
-      : ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'frostbite', 'guard'];
+    if (kit === 'plague') return ['conductive', 'plagueSeed', 'shieldBurst', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'guard'];
+    if (kit === 'blood') return ['phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'guard', 'shieldBurst'];
+    return ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'frostbite', 'guard'];
   }
 
   showShop() {
@@ -890,6 +917,27 @@ export class Game {
       if (c.time <= 0) this.poisonClouds.splice(i, 1);
     }
 
+    // traps
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const t = this.traps[i];
+      t.time -= dt;
+      t.mesh.rotation.y += dt * 6;
+      if (t.time <= 0) {
+        this.vfx.ring(t.pos, 0xffd27a, { from: 0.4, to: t.radius + 0.6, life: 0.4 });
+        this.vfx.pillar(t.pos, 0xffe2a0, 7, 0.4);
+        this.vfx.burst(t.pos, [0xffd27a, 0xff6a2a, 0xffffff], 34, { speed: 8, life: 0.6, size: 1.4, gravity: 2 });
+        this.vfx.shake(0.28);
+        this.audio.play('explode');
+        for (const e of this.enemies) {
+          if (e.alive && e.pos.distanceTo(t.pos) < t.radius + e.radius) {
+            e.takeDamage(t.damage, { element: 'holy', from: t.pos, knockback: 3 });
+          }
+        }
+        this.scene.remove(t.mesh);
+        this.traps.splice(i, 1);
+      }
+    }
+
     // spikes
     for (let i = this.spikeAnims.length - 1; i >= 0; i--) {
       const s = this.spikeAnims[i];
@@ -991,8 +1039,8 @@ export class Game {
     this.player.gold += 150;
     this.player.cd = { q: 0, e: 0, c: 0 };
     if (variant !== 'eye') {
-      const next = variant === 'pendulum' ? 5 : variant === 'plague' ? 9 : 14;
-      this.player.heal(Math.round(this.player.maxHp * (variant === 'collector' ? 0.25 : 0.35)));
+      const next = variant === 'pendulum' ? 5 : variant === 'plague' ? 9 : variant === 'twin' ? 14 : 15;
+      this.player.heal(Math.round(this.player.maxHp * (variant === 'twin' || variant === 'collector' ? 0.25 : 0.35)));
       this.toast(variant === 'collector' ? '收藏家 · 已陨落 · 最深处的眼睁开' : 'Boss 已陨落 · 深渊下沉');
       this.vfx.shake(0.5);
       this.vfx.ring(this.player.pos, 0xffc24a, { from: 1, to: 14, life: 1.2 });

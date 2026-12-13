@@ -29,6 +29,8 @@ export class Player {
     this.huntTime = 0;
     this.debt = 0;
     this.overchargeReady = true;
+    this.damageBuff = 0;
+    this.reflectShield = false;
     this.dashMax = 1.1;
     this.attackTimer = 0;
     this.attackDur = 0.3;
@@ -74,6 +76,7 @@ export class Player {
     this.hurtCd = Math.max(0, this.hurtCd - dt);
     if (this.comboTimer > 0) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.comboHits = 0; }
     if (this.huntTime > 0) this.huntTime -= dt;
+    if (this.damageBuff > 0) this.damageBuff -= dt;
     if (this.has('overcharge')) {
       if (this.ember >= 100 && this.overchargeReady) {
         this.overchargeReady = false;
@@ -328,6 +331,7 @@ export class Player {
 
   dealDamage(enemy, amount, opts = {}) {
     let amt = amount;
+    if (this.damageBuff > 0) amt *= 1.4;
     if (this.has('combo')) amt *= 1 + Math.min(5, this.comboHits) * 0.05;
     if (this.has('frostbite') && enemy.slow > 0) amt *= 1.2;
     if (this.has('execute') && !enemy.isBoss && enemy.hp / enemy.maxHp < 0.18) amt = enemy.hp + 20;
@@ -374,11 +378,15 @@ export class Player {
       return true;
     }
     if (this.cd[slot] > 0) return false;
+    if (this.kit === 'blood' && slot === 'q' && this.hp <= this.maxHp * 0.12 + 1) {
+      this.game.toast('生命不足，无法立契');
+      return false;
+    }
     const cost = this.has('sacrifice') ? 8 : 0;
     if (cost && this.hp <= cost + 1) { this.game.toast('生命不足，无法献祭'); return false; }
-    if (slot === 'q') this.kit === 'plague' ? this.castPlague() : this.castEmberDash();
-    if (slot === 'e') this.kit === 'plague' ? this.castChain() : this.castFan();
-    if (slot === 'c') this.kit === 'plague' ? this.castShield() : this.castIce();
+    if (slot === 'q') this.kit === 'plague' ? this.castPlague() : this.kit === 'blood' ? this.castBloodPact() : this.castEmberDash();
+    if (slot === 'e') this.kit === 'plague' ? this.castChain() : this.kit === 'blood' ? this.castThorns() : this.castFan();
+    if (slot === 'c') this.kit === 'plague' ? this.castShield() : this.kit === 'blood' ? this.castTrap() : this.castIce();
     if (cost) this.hp -= cost;
     const baseCd = (this.skillDefs && this.skillDefs[slot] ? this.skillDefs[slot].cd : (slot === 'q' ? 7 : slot === 'e' ? 5 : 6));
     this.cdMax[slot] = baseCd * (this.has('sacrifice') ? 0.65 : 1) * this.stats.cooldown;
@@ -526,6 +534,47 @@ export class Player {
     }
   }
 
+  castBloodPact() {
+    const cost = Math.round(this.maxHp * 0.12);
+    this.hp -= cost;
+    this.damageBuff = 6;
+    this.game.damageNumber(this.pos, cost, 'hurt');
+    this.game.audio.play('hurt', { pitch: 1.3 });
+    this.game.vfx.ring(this.pos, 0xc23a44, { from: 0.3, to: 3.2, life: 0.45 });
+    this.game.vfx.burst(new THREE.Vector3(this.pos.x, 1.0, this.pos.z), [0xc23a44, 0xff8a6a], 30, { speed: 4, life: 0.5, size: 1.3, gravity: -1 });
+  }
+
+  castThorns() {
+    this.shield = 70;
+    this.shieldTime = 4.5;
+    this.reflectShield = true;
+    this.game.audio.play('shield', { pitch: 0.8 });
+    this.game.vfx.ring(this.pos, 0x8fe04a, { from: 0.4, to: 2.8, life: 0.45 });
+    this.game.vfx.burst(this.pos, [0x8fe04a, 0xd6ff7a], 20, { speed: 3, life: 0.5, size: 1.1 });
+  }
+
+  castTrap() {
+    const aim = this.game.aimPoint || this.pos.clone().addScaledVector(this.aim, 5);
+    const d = aim.clone().sub(this.pos).setY(0);
+    if (d.length() > 7) d.setLength(7);
+    const p = this.pos.clone().add(d);
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 0.2, 6), new THREE.MeshStandardMaterial({ color: 0x3a3020, roughness: 0.9 }));
+    base.position.y = 0.1;
+    g.add(base);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.2, 5), new THREE.MeshStandardMaterial({ color: 0x8a6a3c, metalness: 0.7 }));
+    rod.position.y = 0.7;
+    g.add(rod);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 0.9), new THREE.MeshStandardMaterial({ color: 0xd8cbb2, metalness: 0.8, emissive: 0x6a4a1a, emissiveIntensity: 0.8 }));
+    blade.position.set(0, 1.2, 0.35);
+    g.add(blade);
+    g.position.copy(p);
+    this.game.scene.add(g);
+    this.game.traps.push({ pos: p.clone(), radius: 3.4, damage: 130, time: 1.2, mesh: g });
+    this.game.vfx.telegraphCircle(p, 3.4, 1.2, 0xffc24a);
+    this.game.audio.play('bell', { pitch: 1.5 });
+  }
+
   castPlague() {
     const aimPoint = this.game.aimPoint || this.pos.clone().addScaledVector(this.aim, 6);
     let target = aimPoint.clone();
@@ -605,6 +654,7 @@ export class Player {
     const had = this.shield > 0 || this.shieldTime > 0;
     this.shield = 0;
     this.shieldTime = 0;
+    this.reflectShield = false;
     const sm = this.mesh.userData.parts.shieldMesh;
     if (sm) sm.visible = false;
     if (!had) return;
@@ -655,6 +705,15 @@ export class Player {
     }
     this.hp -= dmg;
     if (this.has('bloodDebt')) this.debt = Math.min(60, this.debt + dmg * 0.3);
+    if (this.reflectShield) {
+      let near = null, nd = 7;
+      for (const e of this.game.enemies) {
+        if (!e.alive) continue;
+        const d = e.pos.distanceTo(this.pos);
+        if (d < nd) { nd = d; near = e; }
+      }
+      if (near) this.game.damageEnemyDirect(near, dmg * 0.6, '荆棘回响');
+    }
     if (this.has('thorns')) {
       let near = null, nd = 4;
       for (const e of this.game.enemies) {
@@ -700,6 +759,8 @@ export class Player {
     this.huntTime = 0;
     this.debt = 0;
     this.overchargeReady = true;
+    this.damageBuff = 0;
+    this.reflectShield = false;
     this.dashMax = 1.1;
     if (this.has('vitality')) this.maxHp += 8;
   }
@@ -1148,8 +1209,9 @@ export class Boss {
     this.isBoss = true;
     this.type = 'boss';
     this.variant = opts.variant || 'pendulum';
-    this.name = this.variant === 'plague' ? '疫潮圣母' : this.variant === 'collector' ? '无面收藏家' : this.variant === 'eye' ? '卡尔杜恩之眼' : '钟摆主教';
-    this.subtitle = this.variant === 'plague' ? 'PLAGUE MATRON' : this.variant === 'collector' ? 'THE FACELESS COLLECTOR' : this.variant === 'eye' ? 'THE EYE OF KALDUN' : 'BISHOP OF THE PENDULUM';
+    this.moveSpeed = 1.3;
+    this.name = this.variant === 'plague' ? '疫潮圣母' : this.variant === 'collector' ? '无面收藏家' : this.variant === 'eye' ? '卡尔杜恩之眼' : this.variant === 'twin' ? '双生低语者' : '钟摆主教';
+    this.subtitle = this.variant === 'plague' ? 'PLAGUE MATRON' : this.variant === 'collector' ? 'THE FACELESS COLLECTOR' : this.variant === 'eye' ? 'THE EYE OF KALDUN' : this.variant === 'twin' ? 'TWIN WHISPERERS' : 'BISHOP OF THE PENDULUM';
     this.pos = pos.clone();
     this.radius = this.variant === 'plague' ? 1.7 : 1.6;
     this.height = 4.4;
@@ -1167,6 +1229,13 @@ export class Boss {
     this.cooldown = 1.8;
     this.facing = Math.PI;
     this.mesh = createBossMesh(this.variant);
+    this.twinOffset = 3.2;
+    if (this.variant === 'twin') {
+      this.twinMesh = createBossMesh('twin');
+      this.twinMesh.scale.setScalar(0.82);
+      this.twinMesh.position.set(this.twinOffset, 0, 0);
+      this.mesh.add(this.twinMesh);
+    }
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.facing;
     game.scene.add(this.mesh);
@@ -1197,7 +1266,7 @@ export class Boss {
     this.game.vfx.ring(this.pos, 0xffc24a, { from: 0.5, to: 12, life: 1.2, opacity: 1 });
     this.game.vfx.burst(this.pos, [0xffc24a, 0xffffff], 60, { speed: 6, life: 1.2, size: 1.4, gravity: -1 });
     this.game.ui.setBossBar(this);
-    this.game.toast(this.variant === 'plague' ? '疫潮圣母 · 溺亡的摇篮' : this.variant === 'collector' ? '无面收藏家 · 你的技能归我了' : this.variant === 'eye' ? '卡尔杜恩之眼 · 凝视开始' : '钟摆主教 · 第一声钟鸣');
+    this.game.toast(this.variant === 'plague' ? '疫潮圣母 · 溺亡的摇篮' : this.variant === 'collector' ? '无面收藏家 · 你的技能归我了' : this.variant === 'eye' ? '卡尔杜恩之眼 · 凝视开始' : this.variant === 'twin' ? '双生低语者 · 二重唱开始' : '钟摆主教 · 第一声钟鸣');
   }
 
   update(dt) {
@@ -1241,8 +1310,8 @@ export class Boss {
     if (this.state === 'idle' || this.state === 'chase') {
       this.state = 'chase';
       this.facing += angleDelta(this.facing, Math.atan2(dir.x, dir.z)) * Math.min(1, dt * 2.2);
-      if (dist > 6) this.pos.addScaledVector(dir, 1.3 * dt);
-      else if (dist < 4) this.pos.addScaledVector(dir, -0.8 * dt);
+      if (dist > 6) this.pos.addScaledVector(dir, this.moveSpeed * dt);
+      else if (dist < 4) this.pos.addScaledVector(dir, -this.moveSpeed * 0.6 * dt);
       this.cooldown -= dt;
       if (this.cooldown <= 0) this.chooseAttack();
     } else if (this.state === 'cast') {
@@ -1255,10 +1324,100 @@ export class Boss {
     this.mesh.rotation.y = this.facing;
   }
 
+  twinPos() {
+    const a = this.facing;
+    return this.pos.clone().add(new THREE.Vector3(Math.cos(a) * this.twinOffset, 0, -Math.sin(a) * this.twinOffset));
+  }
+
+  twinChoose() {
+    const opts = this.phase === 1 ? ['resonance', 'choir'] : this.phase === 2 ? ['resonance', 'choir', 'swap', 'duet'] : ['resonance', 'choir', 'swap', 'duet'];
+    const pick = choice(opts);
+    this.attackCount++;
+    if (pick === 'resonance') this.doResonance();
+    else if (pick === 'choir') this.doChoir();
+    else if (pick === 'swap') this.doSwap();
+    else if (pick === 'duet') this.doDuet();
+  }
+
+  lineDist(p, a, b) {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const t = clamp(new THREE.Vector3().subVectors(p, a).dot(ab) / Math.max(0.0001, ab.lengthSq()), 0, 1);
+    return p.distanceTo(a.clone().addScaledVector(ab, t));
+  }
+
+  doResonance() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.9;
+    this.game.audio.play('bell');
+    this.game.toast('共鸣波 · 远离双生落点');
+    const t = this.twinPos();
+    for (const p of [this.pos.clone(), t]) {
+      this.game.vfx.telegraphCircle(p, 3.0, 0.9, 0xffc24a);
+      this.game.schedule(0.95, () => {
+        this.game.vfx.ring(p, 0x9fe8ff, { from: 0.4, to: 3.4, life: 0.35 });
+        this.game.vfx.burst(p, [0x9fe8ff, 0xffffff], 22, { speed: 5, life: 0.5, size: 1.2 });
+        if (this.game.player.pos.distanceTo(p) < 3.0 + this.game.player.radius) this.game.player.takeDamage(20, '共鸣波');
+      });
+    }
+    this.game.schedule(2.0, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doChoir() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.8;
+    this.game.audio.play('chain', { pitch: 0.8 });
+    this.game.toast('合唱光束 · 站到连线外');
+    const a = this.pos.clone().setY(1.2);
+    const b = this.twinPos().setY(1.2);
+    this.game.vfx.beam(a, b, 0x6fa8c9, 0.05, 0.9);
+    this.game.schedule(0.9, () => {
+      this.game.vfx.beam(a, b, 0xb36bff, 0.16, 0.35);
+      this.game.vfx.shake(0.2);
+      if (this.lineDist(this.game.player.pos.clone().setY(1.2), a, b) < 1.2) this.game.player.takeDamage(24, '合唱光束');
+    });
+    this.game.schedule(1.9, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.1; });
+  }
+
+  doSwap() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.6;
+    this.game.audio.play('dash');
+    this.game.toast('换位斩 · 离开连线');
+    const oldTwin = this.twinPos();
+    this.game.vfx.burst(this.pos, [0x9fe8ff, 0xffffff], 26, { speed: 5, life: 0.6, size: 1.3 });
+    this.game.vfx.burst(oldTwin, [0x9fe8ff, 0xffffff], 26, { speed: 5, life: 0.6, size: 1.3 });
+    this.pos.copy(oldTwin);
+    this.twinOffset *= -1;
+    this.x = this.pos.x;
+    this.game.schedule(0.35, () => {
+      const a = this.pos.clone().setY(1.2);
+      const b = this.twinPos().setY(1.2);
+      this.game.vfx.beam(a, b, 0xb36bff, 0.12, 0.35);
+      if (this.lineDist(this.game.player.pos.clone().setY(1.2), a, b) < 1.2) this.game.player.takeDamage(22, '换位斩');
+    });
+    this.game.schedule(1.7, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doDuet() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    this.game.audio.play('fan', { pitch: 0.7 });
+    this.game.toast('二重唱 · 双重弹幕');
+    const origins = [this.pos.clone().setY(1.8), this.twinPos().setY(1.8)];
+    this.game.schedule(0.7, () => {
+      for (const o of origins) {
+        for (let i = 0; i < 10; i++) {
+          if (i % 3 === 0) continue;
+          const a = (i / 10) * TAU + this.facing;
+          this.game.spawnEnemyProjectile(o, new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 10, 0x9fe8ff, 8);
+        }
+      }
+      this.game.audio.play('fan', { pitch: 0.9 });
+    });
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
   chooseAttack() {
     if (this.variant === 'plague') { this.plagueChoose(); return; }
     if (this.variant === 'collector') { this.collectorChoose(); return; }
     if (this.variant === 'eye') { this.eyeChoose(); return; }
+    if (this.variant === 'twin') { this.twinChoose(); return; }
     const opts = this.phase === 1 ? ['sweep', 'bells'] : this.phase === 2 ? ['sweep', 'bells', 'chain', 'summon'] : ['sweep', 'bells', 'chain'];
     let pick = choice(opts);
     if (pick === 'summon' && this.summoned) pick = 'bells';
@@ -1771,6 +1930,7 @@ export class Boss {
     if (n === 3 && this.variant === 'plague') this.game.schedule(1.8, () => this.doDrown());
     else if (n === 3 && this.variant === 'eye') this.game.schedule(1.8, () => this.doCollapse());
     else if (n === 3 && this.variant === 'collector') this.game.schedule(1.4, () => this.doCollectorAdds());
+    else if (n === 3 && this.variant === 'twin') { this.moveSpeed = 1.9; this.twinOffset = 3.8; this.game.schedule(1.4, () => this.doDuet()); }
     else if (n === 3 && !this.bellDone) this.game.schedule(1.8, () => this.bellSequence());
   }
 

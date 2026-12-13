@@ -235,10 +235,11 @@ export function createBossMesh(variant = 'pendulum') {
   const plague = variant === 'plague';
   const collector = variant === 'collector';
   const isEye = variant === 'eye';
-  const robeC = plague ? 0x1e3326 : collector ? 0x2a1f3a : isEye ? 0x3a3020 : 0x241a2c;
-  const trimC = plague ? 0x5a7a3a : collector ? 0x8a6a3c : isEye ? 0xc9a063 : 0x6e532e;
-  const maskC = plague ? 0xcfe0c0 : collector ? 0xe0d4c0 : isEye ? 0xfff0c8 : 0xd8cbb2;
-  const eyeC = plague ? 0x9fe05a : collector ? 0xb36bff : isEye ? 0xffffff : 0xffd27a;
+  const twin = variant === 'twin';
+  const robeC = plague ? 0x1e3326 : collector ? 0x2a1f3a : isEye ? 0x3a3020 : twin ? 0x1e2a3a : 0x241a2c;
+  const trimC = plague ? 0x5a7a3a : collector ? 0x8a6a3c : isEye ? 0xc9a063 : twin ? 0x6fa8c9 : 0x6e532e;
+  const maskC = plague ? 0xcfe0c0 : collector ? 0xe0d4c0 : isEye ? 0xfff0c8 : twin ? 0xd8e8f0 : 0xd8cbb2;
+  const eyeC = plague ? 0x9fe05a : collector ? 0xb36bff : isEye ? 0xffffff : twin ? 0x9fe8ff : 0xffd27a;
   const g = new THREE.Group();
   g.add(shadowDisk(1.5, 0.5));
   const robe = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.7, 8), mat(robeC, { roughness: 1 }));
@@ -247,11 +248,11 @@ export function createBossMesh(variant = 'pendulum') {
   const robeTrim = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.25, 8), mat(trimC, { metalness: 0.6, emissive: plague ? 0x1a3a0a : 0x2a1a05, emissiveIntensity: 0.5 }));
   robeTrim.position.y = 0.18;
   g.add(robeTrim);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.7), mat(plague ? 0x29402e : collector ? 0x382a48 : isEye ? 0x4a3e28 : 0x332438));
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.7), mat(plague ? 0x29402e : collector ? 0x382a48 : isEye ? 0x4a3e28 : twin ? 0x243648 : 0x332438));
   torso.position.y = 2.5;
   g.add(torso);
   for (const sx of [-1, 1]) {
-    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.6), mat(plague ? 0x3a5a2a : collector ? 0x5a3a6a : isEye ? 0x8a6a3c : 0x4a3420, { metalness: 0.6 }));
+    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.6), mat(plague ? 0x3a5a2a : collector ? 0x5a3a6a : isEye ? 0x8a6a3c : twin ? 0x2a4a6a : 0x4a3420, { metalness: 0.6 }));
     pauldron.position.set(0.78 * sx, 2.85, 0);
     pauldron.rotation.z = 0.2 * sx;
     g.add(pauldron);
@@ -265,10 +266,10 @@ export function createBossMesh(variant = 'pendulum') {
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(0x000000, { emissive: eyeC, emissiveIntensity: 3.4 }));
   eye.position.set(0, 3.27, 0.31);
   g.add(eye);
-  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.12, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : 0x1c1422));
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.12, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : twin ? 0x14202a : 0x1c1422));
   hatBrim.position.y = 3.58;
   g.add(hatBrim);
-  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.0, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : 0x1c1422));
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.0, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : twin ? 0x14202a : 0x1c1422));
   hat.position.y = 4.12;
   g.add(hat);
 

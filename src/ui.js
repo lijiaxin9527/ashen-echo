@@ -37,6 +37,7 @@ export class UI {
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('btn-start', handlers.start);
     on('btn-start-plague', handlers.startPlague);
+    on('btn-start-blood', handlers.startBlood);
     on('btn-help', () => this.showScreen('help'));
     on('btn-help-close', () => this.showScreen('title'));
     on('btn-again', handlers.again);
@@ -57,6 +58,20 @@ export class UI {
       const d = kit.skills[slot];
       el.querySelector('.glyph').textContent = d.glyph;
       el.querySelector('.name').textContent = d.name;
+    }
+  }
+
+  renderContracts(meta, onPick) {
+    const wrap = document.getElementById('contracts');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    for (let i = 0; i <= 10; i++) {
+      const b = document.createElement('button');
+      b.className = 'contract' + ((meta.contract || 0) === i ? ' active' : '');
+      b.textContent = i;
+      b.title = i === 0 ? '无契约' : `敌人生命 +${i * 8}% / 伤害 +${i * 5}% / 余烬 +${i * 5}`;
+      b.onclick = () => onPick(i);
+      wrap.appendChild(b);
     }
   }
 
@@ -206,6 +221,7 @@ export class UI {
     if (v === 'plague') this.bossPhase.textContent = n === 2 ? '第二阶段 · 疫潮与图腾' : '第三阶段 · 溺亡之环';
     else if (v === 'collector') this.bossPhase.textContent = n === 2 ? '第二阶段 · 窃取与牢笼' : '第三阶段 · 万相归一';
     else if (v === 'eye') this.bossPhase.textContent = n === 2 ? '第二阶段 · 重力与回响' : '第三阶段 · 终焉之瞳';
+    else if (v === 'twin') this.bossPhase.textContent = n === 2 ? '第二阶段 · 换位与合唱' : '第三阶段 · 二重唱';
     else this.bossPhase.textContent = n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣';
     this.bossBar.animate([
       { opacity: 0.4 }, { opacity: 1 },
