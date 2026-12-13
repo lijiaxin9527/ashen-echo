@@ -1,11 +1,16 @@
 import { Game } from './game.js';
 
 const canvas = document.getElementById('game');
+const glWarn = document.getElementById('gl-warn');
 canvas.addEventListener('webglcontextlost', (e) => {
   window.__GL_LOST__ = { msg: e.statusMessage || '', time: performance.now() };
   console.warn('WEBGL CONTEXT LOST', e.statusMessage);
+  glWarn?.classList.remove('hidden');
 }, false);
-canvas.addEventListener('webglcontextrestored', () => { window.__GL_RESTORED__ = true; }, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  window.__GL_RESTORED__ = true;
+  glWarn?.classList.add('hidden');
+}, false);
 let game;
 try {
   game = new Game(canvas);

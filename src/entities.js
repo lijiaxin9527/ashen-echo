@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
 import { TAU, clamp, rand, choice, angleOf, angleDelta, damp } from './util.js';
-import { createPlayerMesh, createThrallMesh, createAcolyteMesh, createMonkMesh, createBossMesh, PALETTE } from './world.js';
+import { createPlayerMesh, createThrallMesh, createAcolyteMesh, createMonkMesh, createBossMesh, createWidowMesh, createZealotMesh, createTotemMesh, PALETTE } from './world.js';
 
 const BOUND = 13.4;
 
@@ -39,6 +39,10 @@ export class Player {
     this.skillDashDir = new THREE.Vector3();
     this.skillDashHit = new Set();
     this.cd = { q: 0, e: 0, c: 0 };
+    this.cdMax = { q: 7, e: 5, c: 6 };
+    this.kit = 'ember';
+    this.shield = 0;
+    this.shieldTime = 0;
     this.flash = 0;
     this.hurtCd = 0;
     this.dead = false;
@@ -62,6 +66,15 @@ export class Player {
     if (this.dead) return;
     this.invuln = Math.max(0, this.invuln - dt);
     this.hurtCd = Math.max(0, this.hurtCd - dt);
+    if (this.shield > 0) {
+      this.shieldTime -= dt;
+      const sm = this.mesh.userData.parts.shieldMesh;
+      if (sm) { sm.visible = true; sm.material.opacity = 0.12 + Math.sin(this.game.time * 6) * 0.04 + 0.06; }
+      if (this.shieldTime <= 0) this.shieldNova();
+    } else {
+      const sm = this.mesh.userData.parts.shieldMesh;
+      if (sm) sm.visible = false;
+    }
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.castLock = Math.max(0, this.castLock - dt);
     this.comboWindow = Math.max(0, this.comboWindow - dt);
@@ -299,6 +312,7 @@ export class Player {
   dealDamage(enemy, amount, opts = {}) {
     enemy.takeDamage(amount, { ...opts, from: this.pos });
     if (opts.crit) this.game.vfx.shake(0.08);
+    if (this.stats.lifesteal > 0) this.heal(Math.max(1, amount * this.stats.lifesteal));
   }
 
   applyBurn(e, dur, dps) {
@@ -335,12 +349,13 @@ export class Player {
     if (this.cd[slot] > 0) return false;
     const cost = this.has('sacrifice') ? 8 : 0;
     if (cost && this.hp <= cost + 1) { this.game.toast('生命不足，无法献祭'); return false; }
-    if (slot === 'q') this.castEmberDash();
-    if (slot === 'e') this.castFan();
-    if (slot === 'c') this.castIce();
+    if (slot === 'q') this.kit === 'plague' ? this.castPlague() : this.castEmberDash();
+    if (slot === 'e') this.kit === 'plague' ? this.castChain() : this.castFan();
+    if (slot === 'c') this.kit === 'plague' ? this.castShield() : this.castIce();
     if (cost) this.hp -= cost;
-    const baseCd = slot === 'q' ? 7 : slot === 'e' ? 5 : 6;
-    this.cd[slot] = baseCd * (this.has('sacrifice') ? 0.65 : 1) * this.stats.cooldown;
+    const baseCd = (this.skillDefs && this.skillDefs[slot] ? this.skillDefs[slot].cd : (slot === 'q' ? 7 : slot === 'e' ? 5 : 6));
+    this.cdMax[slot] = baseCd * (this.has('sacrifice') ? 0.65 : 1) * this.stats.cooldown;
+    this.cd[slot] = this.cdMax[slot];
     this.castLock = 0.18;
     return true;
   }
@@ -479,6 +494,109 @@ export class Player {
     }
   }
 
+  castPlague() {
+    const aimPoint = this.game.aimPoint || this.pos.clone().addScaledVector(this.aim, 6);
+    let target = aimPoint.clone();
+    target.y = 0;
+    const d = target.clone().sub(this.pos);
+    if (d.length() > 8) d.setLength(8);
+    target = this.pos.clone().add(d);
+    const radius = 3.0 + (this.has('plagueSeed') ? 1.2 : 0);
+    const time = 6 + (this.has('plagueSeed') ? 2 : 0);
+    this.game.audio.play('poison');
+    this.game.vfx.decal(target, this.game.vfx.texPoison, radius, time, 0x8fe04a, 0.8);
+    this.game.vfx.ring(target, 0x8fe04a, { from: 0.4, to: radius, life: 0.5, opacity: 0.7 });
+    this.game.vfx.burst(new THREE.Vector3(target.x, 0.4, target.z), [0x8fe04a, 0xd6ff7a, 0x4e8f1f], 26, { speed: 4, life: 0.9, size: 1.4, gravity: -1.2 });
+    this.game.poisonClouds.push({ pos: target, radius, time, dps: 14, hostile: false, tick: 0 });
+    this.game.shakeIf(0.08);
+    if (this.has('doubleCast') && Math.random() < 0.2) {
+      this.game.schedule(0.3, () => {
+        this.game.poisonClouds.push({ pos: target.clone().add(new THREE.Vector3(rand(-2, 2), 0, rand(-2, 2))), radius: radius * 0.8, time: time * 0.7, dps: 12, hostile: false, tick: 0 });
+        this.game.vfx.decal(target, this.game.vfx.texPoison, radius * 0.8, time * 0.7, 0x8fe04a, 0.6);
+      });
+    }
+  }
+
+  castChain() {
+    this.game.audio.play('chain');
+    const jumps = 4 + (this.has('conductive') ? 2 : 0);
+    const hit = new Set();
+    let current = null;
+    let best = 12;
+    for (const e of this.game.enemies) {
+      if (!e.alive) continue;
+      const d = e.pos.distanceTo(this.pos);
+      if (d < best) { best = d; current = e; }
+    }
+    if (!current) {
+      const dir = this.aim.clone().setY(0).normalize();
+      this.game.vfx.beam(this.pos.clone().setY(1.3), this.pos.clone().addScaledVector(dir, 7).setY(1.3), 0xb98cff, 0.1, 0.2);
+      return;
+    }
+    let from = this.pos.clone().setY(1.25);
+    for (let i = 0; i < jumps && current; i++) {
+      hit.add(current);
+      const to = current.pos.clone().setY(1.0);
+      const mid = from.clone().lerp(to, 0.5);
+      mid.x += rand(-0.5, 0.5); mid.z += rand(-0.5, 0.5);
+      this.game.vfx.beam(from, mid, 0xb98cff, 0.09, 0.18);
+      this.game.vfx.beam(mid, to, 0xf2e6ff, 0.06, 0.18);
+      this.game.vfx.burst(to, [0xb98cff, 0xffffff], 10, { speed: 4, life: 0.3, size: 1 });
+      const crit = Math.random() < this.stats.crit;
+      const dmg = 72 * this.stats.damage * (this.has('conductive') ? 1 : 1 - i * 0.1) * (crit ? this.stats.critMult : 1);
+      this.dealDamage(current, dmg, { crit, element: 'lightning', knockback: 0.6, source: '电弧链' });
+      current.slow = Math.max(current.slow || 0, 0.6);
+      from = to;
+      let next = null, nd = 8;
+      for (const e of this.game.enemies) {
+        if (!e.alive || hit.has(e)) continue;
+        const d = e.pos.distanceTo(current.pos);
+        if (d < nd) { nd = d; next = e; }
+      }
+      current = next;
+    }
+    this.game.shakeIf(0.1);
+  }
+
+  castShield() {
+    if (this.shield > 0) this.shieldNova();
+    this.shield = 80;
+    this.shieldTime = 3.2;
+    const sm = this.mesh.userData.parts.shieldMesh;
+    if (sm) { sm.visible = true; sm.material.opacity = 0.18; }
+    this.game.audio.play('shield');
+    this.game.vfx.ring(this.pos, 0xffd86b, { from: 0.4, to: 2.6, life: 0.45, opacity: 0.9 });
+    this.game.vfx.burst(this.pos, [0xffd86b, 0xfff3c4, 0xffffff], 24, { speed: 3.5, life: 0.5, size: 1.2, gravity: -1 });
+  }
+
+  shieldNova() {
+    const had = this.shield > 0 || this.shieldTime > 0;
+    this.shield = 0;
+    this.shieldTime = 0;
+    const sm = this.mesh.userData.parts.shieldMesh;
+    if (sm) sm.visible = false;
+    if (!had) return;
+    const radius = 3.0 + (this.has('shieldBurst') ? 1.2 : 0);
+    const dmg = (this.has('shieldBurst') ? 140 : 90) * this.stats.damage;
+    this.game.audio.play('explode', { pitch: 1.3 });
+    this.game.vfx.ring(this.pos, 0xffd86b, { from: 0.4, to: radius + 0.5, life: 0.4, opacity: 1 });
+    this.game.vfx.burst(new THREE.Vector3(this.pos.x, 1.0, this.pos.z), [0xffd86b, 0xffffff, 0xfff3c4], 40, { speed: 7, life: 0.5, size: 1.4, gravity: 1 });
+    this.game.shakeIf(0.22);
+    for (const e of this.game.enemies) {
+      if (!e.alive) continue;
+      if (e.pos.distanceTo(this.pos) < radius + e.radius) {
+        this.dealDamage(e, dmg, { element: 'holy', knockback: 3.5, source: '圣辉护盾' });
+      }
+    }
+  }
+
+  applyPoison(e, stacks = 1) {
+    e.poison = e.poison || { time: 0, stacks: 0, dps: 6 };
+    e.poison.time = Math.max(e.poison.time, 4);
+    e.poison.stacks = Math.min(5, e.poison.stacks + stacks);
+    e.poison.dps = 6 + e.poison.stacks * 3;
+  }
+
   dropFire(p) {
     const key = `${Math.round(p.x * 2)},${Math.round(p.z * 2)}`;
     if (!this._fireKeys) this._fireKeys = new Set();
@@ -493,7 +611,15 @@ export class Player {
     if (this.dead) return;
     if (this.invuln > 0 || this.dashTimer > 0 || this.hurtCd > 0) return;
     this.hurtCd = 0.42;
-    const dmg = Math.max(1, Math.round(amount));
+    let dmg = Math.max(1, Math.round(amount));
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, dmg);
+      this.shield -= absorbed;
+      dmg -= absorbed;
+      this.game.vfx.burst(new THREE.Vector3(this.pos.x, 1.0, this.pos.z), [0xffd86b, 0xffffff], 10, { speed: 4, life: 0.3, size: 1 });
+      if (this.shield <= 0) this.shieldNova();
+      if (dmg <= 0) { this.game.audio.play('hit', { pitch: 1.4 }); return; }
+    }
     this.hp -= dmg;
     this.flash = 0.08;
     this.game.hitstop = Math.max(this.game.hitstop, 0.05);
@@ -578,6 +704,28 @@ export class Enemy {
       this.height = 2.0;
       this.radius = 0.8;
       this.shield = true;
+    } else if (type === 'widow') {
+      this.maxHp = 96 * (opts.hpMul || 1);
+      this.speed = 1.45;
+      this.damage = 8;
+      this.mesh = createWidowMesh();
+      this.height = 1.9;
+      this.prefer = 6.5;
+    } else if (type === 'zealot') {
+      this.maxHp = 52 * (opts.hpMul || 1);
+      this.speed = 4.1;
+      this.damage = 28;
+      this.mesh = createZealotMesh();
+      this.height = 1.7;
+      this.fuse = false;
+    } else if (type === 'totem') {
+      this.maxHp = 120;
+      this.speed = 0;
+      this.damage = 0;
+      this.mesh = createTotemMesh();
+      this.height = 1.9;
+      this.radius = 0.55;
+      this.totem = true;
     }
     this.hp = this.maxHp;
     this.mesh.position.copy(this.pos);
@@ -602,6 +750,16 @@ export class Enemy {
     this.stagger = Math.max(0, this.stagger - dt);
     this.slow = Math.max(0, this.slow - dt);
     this.armorBreak = Math.max(0, this.armorBreak - dt);
+    if (this.poison) {
+      this.poison.time -= dt;
+      this.poisonTick = (this.poisonTick || 0) + dt;
+      if (this.poisonTick > 0.5) {
+        this.poisonTick = 0;
+        this.takeDamage(this.poison.dps * 0.5, { element: 'poison', silent: true, from: this.pos });
+        this.game.vfx.burst(new THREE.Vector3(this.pos.x, 0.8, this.pos.z), [0x8fe04a, 0xd6ff7a], 3, { speed: 1.2, life: 0.5, size: 0.7, gravity: -1.5 });
+      }
+      if (this.poison.time <= 0) this.poison = null;
+    }
     if (this.burn) {
       this.burn.time -= dt;
       this.burnTick = (this.burnTick || 0) + dt;
@@ -621,6 +779,7 @@ export class Enemy {
         this.burn = null;
       }
     }
+    if (!this.alive) return;
     if (this.flash > 0) this.applyFlash(1);
     else this.applyFlash(0);
 
@@ -640,9 +799,17 @@ export class Enemy {
     const dir = dist > 0.001 ? toP.clone().normalize() : new THREE.Vector3(0, 0, 1);
     const speedMul = (this.slow > 0 ? 0.7 : 1) * (this.type === 'monk' && this.state === 'slam' ? 0 : 1);
 
+    if (this.type === 'totem') {
+      const orb = this.mesh.userData.parts.orb;
+      if (orb) orb.scale.setScalar(0.9 + Math.sin(this.game.time * 5 + this.id) * 0.12);
+      this.updateBar();
+      return;
+    }
     if (this.type === 'thrall') this.updateThrall(dt, dist, dir, toP, speedMul);
     else if (this.type === 'acolyte') this.updateAcolyte(dt, dist, dir, toP, speedMul);
     else if (this.type === 'monk') this.updateMonk(dt, dist, dir, toP, speedMul);
+    else if (this.type === 'widow') this.updateWidow(dt, dist, dir, toP, speedMul);
+    else if (this.type === 'zealot') this.updateZealot(dt, dist, dir, toP, speedMul);
 
     this.mesh.position.copy(this.pos);
     this.mesh.position.y = Math.sin(this.game.time * 4 + this.id) * 0.02;
@@ -704,6 +871,58 @@ export class Enemy {
       }
     }
     if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  updateWidow(dt, dist, dir, toP, speedMul) {
+    this.stateT += dt;
+    this.facing = Math.atan2(dir.x, dir.z);
+    if (this.state === 'idle') {
+      if (dist > this.prefer + 1) this.pos.addScaledVector(dir, this.speed * speedMul * dt);
+      else if (dist < this.prefer - 2) this.pos.addScaledVector(dir, -this.speed * speedMul * dt);
+      if (this.cooldown <= 0 && dist < 11) {
+        this.state = 'cast'; this.stateT = 0; this.cooldown = 4.0;
+        this.lockTarget = this.game.player.pos.clone();
+        this.game.vfx.telegraphCircle(this.lockTarget, 2.6, 0.8, 0xffc24a);
+        this.game.audio.play('poison', { pitch: 0.8 });
+      }
+    } else if (this.state === 'cast') {
+      if (this.stateT > 0.8) {
+        this.state = 'idle'; this.stateT = 0;
+        this.game.poisonClouds.push({ pos: this.lockTarget.clone(), radius: 2.6, time: 4, dps: 8, hostile: true, tick: 0 });
+        this.game.vfx.decal(this.lockTarget, this.game.vfx.texPoison, 2.6, 4, 0x8fe04a, 0.7);
+        this.game.vfx.burst(new THREE.Vector3(this.lockTarget.x, 0.3, this.lockTarget.z), [0x8fe04a, 0x4e8f1f], 18, { speed: 3, life: 0.6, size: 1.1, gravity: -1 });
+      }
+    }
+    if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  updateZealot(dt, dist, dir, toP, speedMul) {
+    this.stateT += dt;
+    this.facing = Math.atan2(dir.x, dir.z);
+    const rune = this.mesh.userData.parts.rune;
+    if (rune) rune.material.emissiveIntensity = 2.5 + Math.sin(this.game.time * 8) * 1.2;
+    if (!this.fuse) {
+      if (dist > 1.2) this.pos.addScaledVector(dir, this.speed * speedMul * dt);
+      if (dist < 2.8) {
+        this.fuse = true;
+        this.state = 'fuse'; this.stateT = 0;
+        this.game.vfx.telegraphCircle(this.pos, 3.0, 1.3, 0xffc24a);
+        this.game.audio.play('bell', { pitch: 1.6 });
+      }
+    } else if (this.state === 'fuse') {
+      if (this.stateT > 1.3) {
+        this.state = 'boom';
+        const p = this.pos.clone();
+        this.game.vfx.ring(p, 0xff6a2a, { from: 0.4, to: 3.2, life: 0.35 });
+        this.game.vfx.burst(p, [0xff6a2a, 0xffb03a, 0x333333], 30, { speed: 7, life: 0.6, size: 1.4, gravity: 3 });
+        this.game.vfx.shake(0.3);
+        this.game.audio.play('explode');
+        if (this.game.player.pos.distanceTo(p) < 3.0 + this.game.player.radius) {
+          this.game.player.takeDamage(this.damage, '无面信徒的自爆');
+        }
+        this.die({ selfDestruct: true });
+      }
+    }
   }
 
   updateMonk(dt, dist, dir, toP, speedMul) {
@@ -787,6 +1006,10 @@ export class Enemy {
     this.game.audio.play('explode', { pitch: 1.4 });
     this.game.vfx.burst(new THREE.Vector3(this.pos.x, 1.0, this.pos.z), [0x5a3b32, 0xff6a2a, 0x333333], 28, { speed: 5, life: 0.8, size: 1.3, gravity: 6 });
     this.game.vfx.decal(this.pos, this.game.vfx.texFire, 1.0, 1.2, 0xff6a2a, 0.5);
+    if (this.poison && this.game.player && this.game.player.has('plagueSeed')) {
+      this.game.poisonClouds.push({ pos: this.pos.clone(), radius: 2.6, time: 3.5, dps: 11, hostile: false, tick: 0 });
+      this.game.vfx.decal(this.pos, this.game.vfx.texPoison, 2.6, 3.5, 0x8fe04a, 0.65);
+    }
     this.game.scene.remove(this.mesh);
     if (this.bar) this.game.ui.removeEnemyBar(this.bar);
     this.game.onEnemyKilled(this, opts);
@@ -798,14 +1021,17 @@ export class Enemy {
 // ---------------------------------------------------------------------------
 
 export class Boss {
-  constructor(game, pos) {
+  constructor(game, pos, opts = {}) {
     this.game = game;
     this.isBoss = true;
     this.type = 'boss';
+    this.variant = opts.variant || 'pendulum';
+    this.name = this.variant === 'plague' ? '疫潮圣母' : '钟摆主教';
+    this.subtitle = this.variant === 'plague' ? 'PLAGUE MATRON' : 'BISHOP OF THE PENDULUM';
     this.pos = pos.clone();
-    this.radius = 1.6;
+    this.radius = this.variant === 'plague' ? 1.7 : 1.6;
     this.height = 4.4;
-    this.maxHp = 1650;
+    this.maxHp = opts.hp || 1650;
     this.hp = this.maxHp;
     this.alive = true;
     this.phase = 1;
@@ -818,7 +1044,7 @@ export class Boss {
     this.stateT = 0;
     this.cooldown = 1.8;
     this.facing = Math.PI;
-    this.mesh = createBossMesh();
+    this.mesh = createBossMesh(this.variant);
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.y = this.facing;
     game.scene.add(this.mesh);
@@ -835,6 +1061,8 @@ export class Boss {
     this.bellDone = false;
     this.sweep = null;
     this.bar = null;
+    this.totemsUsed = false;
+    this.drownDone = false;
     this.game.audio.play('boss');
     this.game.vfx.shake(0.4);
     this.intro();
@@ -845,7 +1073,7 @@ export class Boss {
     this.game.vfx.ring(this.pos, 0xffc24a, { from: 0.5, to: 12, life: 1.2, opacity: 1 });
     this.game.vfx.burst(this.pos, [0xffc24a, 0xffffff], 60, { speed: 6, life: 1.2, size: 1.4, gravity: -1 });
     this.game.ui.setBossBar(this);
-    this.game.toast('钟摆主教 · 第一声钟鸣');
+    this.game.toast(this.variant === 'plague' ? '疫潮圣母 · 溺亡的摇篮' : '钟摆主教 · 第一声钟鸣');
   }
 
   update(dt) {
@@ -864,10 +1092,22 @@ export class Boss {
 
     if (this.invuln > 0) return;
 
+    if (this.variant === 'plague') {
+      let totems = 0;
+      for (const e of this.game.enemies) if (e.alive && e.type === 'totem') totems++;
+      if (totems > 0) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.010 * totems * dt);
+    }
+
     const player = this.game.player;
     const toP = player.pos.clone().sub(this.pos);
     const dist = toP.length();
     const dir = dist > 0.001 ? toP.clone().normalize() : new THREE.Vector3(0, 0, 1);
+    const minD = this.radius + player.radius + 0.15;
+    if (dist < minD) {
+      player.pos.addScaledVector(dir, minD - dist);
+      player.pos.x = clamp(player.pos.x, -13.4, 13.4);
+      player.pos.z = clamp(player.pos.z, -13.4, 13.4);
+    }
 
     if (this.sweep) {
       this.updateSweep(dt);
@@ -892,6 +1132,7 @@ export class Boss {
   }
 
   chooseAttack() {
+    if (this.variant === 'plague') { this.plagueChoose(); return; }
     const opts = this.phase === 1 ? ['sweep', 'bells'] : this.phase === 2 ? ['sweep', 'bells', 'chain', 'summon'] : ['sweep', 'bells', 'chain'];
     let pick = choice(opts);
     if (pick === 'summon' && this.summoned) pick = 'bells';
@@ -901,6 +1142,19 @@ export class Boss {
     else if (pick === 'bells') this.doBells();
     else if (pick === 'chain') this.doChain();
     else if (pick === 'summon') this.doSummon();
+  }
+
+  plagueChoose() {
+    const opts = this.phase === 1 ? ['cone', 'puddles'] : this.phase === 2 ? ['cone', 'puddles', 'rats', 'totems'] : ['cone', 'puddles', 'rats', 'drown'];
+    let pick = choice(opts);
+    if (pick === 'totems' && this.totemsUsed) pick = 'puddles';
+    if (pick === 'drown' && this.drownDone) pick = 'cone';
+    this.attackCount++;
+    if (pick === 'cone') this.doPlagueCone();
+    else if (pick === 'puddles') this.doPlaguePuddles();
+    else if (pick === 'rats') this.doPlagueRats();
+    else if (pick === 'totems') this.doPlagueTotems();
+    else if (pick === 'drown') this.doDrown();
   }
 
   doPendulumSweep() {
@@ -1019,6 +1273,107 @@ export class Boss {
     this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.4; });
   }
 
+  doPlagueCone() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.8;
+    this.game.audio.play('poison');
+    this.game.toast('疫潮喷吐 · 离开正面扇形');
+    const toP = this.game.player.pos.clone().sub(this.pos);
+    if (toP.lengthSq() < 0.01) toP.set(0, 0, 1);
+    const ang = Math.atan2(toP.x, toP.z);
+    this.game.vfx.sector(this.pos, 8.5, ang - 0.58, 1.16, 0xffc24a, 1.0, 0.12);
+    this.game.vfx.sector(this.pos, 8.5, ang - 0.58, 1.16, 0xffc24a, 1.0, 0.32, 0.96);
+    this.game.schedule(0.95, () => {
+      const p = this.game.player;
+      const d = p.pos.distanceTo(this.pos);
+      const a = Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
+      if (d < 8.5 && Math.abs(angleDelta(ang, a)) < 0.58) p.takeDamage(20, '疫潮喷吐');
+      const dir = toP.clone().setY(0).normalize();
+      for (let i = 0; i < 3; i++) {
+        const q = this.pos.clone().addScaledVector(dir, 2.6 + i * 2.2);
+        this.game.poisonClouds.push({ pos: q, radius: 1.9, time: 3, dps: 7, hostile: true, tick: 0 });
+        this.game.vfx.decal(q, this.game.vfx.texPoison, 1.9, 3, 0x8fe04a, 0.65);
+        this.game.vfx.burst(new THREE.Vector3(q.x, 0.3, q.z), [0x8fe04a, 0x4e8f1f], 16, { speed: 3.5, life: 0.6, size: 1.2, gravity: -1 });
+      }
+      this.game.vfx.shake(0.18);
+      this.game.audio.play('poison', { pitch: 0.7 });
+    });
+    this.game.schedule(1.9, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
+  doPlaguePuddles() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    this.game.audio.play('poison', { pitch: 1.1 });
+    this.game.toast('瘴气池 · 不要停在原地');
+    const base = this.game.player.pos.clone();
+    for (let i = 0; i < 3; i++) {
+      const p = base.clone().add(new THREE.Vector3(rand(-4.5, 4.5), 0, rand(-4.5, 4.5)));
+      p.x = clamp(p.x, -11, 11); p.z = clamp(p.z, -11, 11);
+      this.game.vfx.telegraphCircle(p, 2.5, 0.9, 0xffc24a);
+      this.game.schedule(1.0, () => {
+        this.game.poisonClouds.push({ pos: p, radius: 2.5, time: 4.5, dps: 8, hostile: true, tick: 0 });
+        this.game.vfx.decal(p, this.game.vfx.texPoison, 2.5, 4.5, 0x8fe04a, 0.7);
+        this.game.vfx.burst(new THREE.Vector3(p.x, 0.3, p.z), [0x8fe04a, 0x4e8f1f], 22, { speed: 4, life: 0.7, size: 1.3, gravity: -1 });
+      });
+    }
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doPlagueRats() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    this.game.audio.play('boss', { pitch: 1.3 });
+    this.game.toast('鼠群分娩 · 清掉小怪');
+    this.game.schedule(1.1, () => {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * TAU + this.facing;
+        const p = this.pos.clone().add(new THREE.Vector3(Math.cos(a) * 4.2, 0, Math.sin(a) * 4.2));
+        p.x = clamp(p.x, -12, 12); p.z = clamp(p.z, -12, 12);
+        this.game.vfx.burst(p, [0x9fe05a, 0x8fe04a, 0x333333], 20, { speed: 3, life: 0.6, size: 1.2, gravity: -1 });
+        this.game.spawnEnemy('thrall', p, { hpMul: 0.55, summoned: true });
+      }
+    });
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
+  doPlagueTotems() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.2;
+    this.totemsUsed = true;
+    this.game.audio.play('bell', { pitch: 0.8 });
+    this.game.toast('圣愈图腾 · 优先拆掉');
+    this.game.vfx.ring(this.pos, 0x9fe05a, { from: 0.5, to: 6, life: 1.6 });
+    this.game.schedule(1.2, () => {
+      for (const sx of [-1, 1]) {
+        const p = this.pos.clone().add(new THREE.Vector3(5.2 * sx, 0, rand(-1, 1)));
+        p.x = clamp(p.x, -12, 12);
+        this.game.spawnEnemy('totem', p, { hpMul: 1 });
+        this.game.vfx.burst(p, [0x9fe05a, 0xffffff], 24, { speed: 2.5, life: 0.8, size: 1.2, gravity: -1 });
+      }
+    });
+    this.game.schedule(2.3, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doDrown() {
+    this.drownDone = true;
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 3.6;
+    this.game.audio.play('boss');
+    this.game.toast('溺亡之环 · 按亮起的顺序躲避');
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      const p = new THREE.Vector3(Math.cos(a) * 6.8, 0, Math.sin(a) * 6.8);
+      this.game.schedule(0.35 + i * 0.3, () => {
+        this.game.vfx.telegraphCircle(p, 2.2, 0.55, 0xffc24a);
+        this.game.audio.play('bell', { pitch: 1.2 + i * 0.02 });
+        this.game.schedule(0.55, () => {
+          this.game.vfx.pillar(p, 0x9fe05a, 7, 0.4);
+          this.game.vfx.ring(p, 0x9fe05a, { from: 0.3, to: 2.4, life: 0.3 });
+          this.game.vfx.burst(p, [0x9fe05a, 0x4e8f1f], 26, { speed: 5, life: 0.6, size: 1.4, gravity: 1 });
+          if (this.game.player.pos.distanceTo(p) < 2.2 + this.game.player.radius) this.game.player.takeDamage(22, '溺亡之环');
+        });
+      });
+    }
+    this.game.schedule(3.7, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.4; });
+  }
+
   bellSequence() {
     this.bellDone = true;
     this.state = 'cast'; this.stateT = 0; this.castDuration = 3.4;
@@ -1085,11 +1440,14 @@ export class Boss {
     this.cooldown = 2.2;
     this.game.audio.play('boss');
     this.game.vfx.shake(0.6);
-    this.game.vfx.ring(this.pos, 0xffc24a, { from: 0.5, to: 16, life: 1.2, opacity: 0.9 });
+    this.game.vfx.ring(this.pos, this.variant === 'plague' ? 0x9fe05a : 0xffc24a, { from: 0.5, to: 16, life: 1.2, opacity: 0.9 });
     this.game.vfx.burst(this.pos, [0xffc24a, 0xff6a2a, 0xffffff], 60, { speed: 8, life: 1.2, size: 1.6 });
-    this.game.toast(n === 2 ? '钟摆主教 · 第二阶段' : '钟摆主教 · 终末钟鸣');
+    this.game.toast(this.variant === 'plague'
+      ? (n === 2 ? '疫潮圣母 · 第二阶段' : '疫潮圣母 · 溺亡之环')
+      : (n === 2 ? '钟摆主教 · 第二阶段' : '钟摆主教 · 终末钟鸣'));
     this.game.ui.setBossPhase(n);
-    if (n === 3 && !this.bellDone) this.game.schedule(1.8, () => this.bellSequence());
+    if (n === 3 && this.variant === 'plague') this.game.schedule(1.8, () => this.doDrown());
+    else if (n === 3 && !this.bellDone) this.game.schedule(1.8, () => this.bellSequence());
   }
 
   die() {

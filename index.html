@@ -61,14 +61,17 @@
   <!-- TITLE -->
   <div id="screen-title" class="screen">
     <div class="title-wrap">
-      <div class="eyebrow">垂直切片 · 第一层 · v0.1</div>
+      <div class="eyebrow">垂直切片 · 双流派 · 双层 · v0.3</div>
       <h1>灰烬回响</h1>
       <div class="en-title">ASHEN ECHO</div>
       <p class="tagline">把 Boss 的心脏挖出来，嵌进你的技能里。</p>
       <div class="title-actions">
-        <button id="btn-start" class="btn primary">进入深渊</button>
+        <button id="btn-start" class="btn primary">断钟者 · 进入深渊</button>
+        <button id="btn-start-plague" class="btn ghost">疫潮祭司</button>
         <button id="btn-help" class="btn ghost">操作与规则</button>
       </div>
+      <div class="kit-desc">断钟者：冲刺三段斩 / 烬火突进 · 扇刃回响 · 霜棱穿刺</div>
+      <div class="kit-desc">疫潮祭司：毒雾铺场 / 疫雾 · 电弧链 · 圣辉护盾</div>
       <div class="title-meta">
         <div class="meta-row"><span>余烬</span><b id="meta-ember">0</b></div>
         <div class="meta-row"><span>最深抵达</span><b id="meta-depth">未深入</b></div>
@@ -101,6 +104,7 @@
             <li>击败精英与钟摆主教</li>
             <li>烙印会<b>改写技能行为</b>，不只是加数值</li>
             <li>死亡会带回余烬，可在圣所解锁</li>
+            <li>触屏：左侧摇杆移动，右侧按钮攻击/冲刺/技能</li>
           </ul>
         </div>
       </div>
@@ -163,6 +167,11 @@
     <button class="tbtn" id="tb-e">刃</button>
     <button class="tbtn" id="tb-c">霜</button>
     <button class="tbtn" id="tb-r">裁</button>
+  </div>
+
+  <div id="gl-warn" class="gl-warn hidden">
+    <b>渲染上下文丢失，正在恢复…</b>
+    <span>若持续黑屏，请在浏览器设置中开启「硬件加速」，或换用桌面 Chrome / Edge。</span>
   </div>
 
   <div id="fade"></div>

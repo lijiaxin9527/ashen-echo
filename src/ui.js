@@ -36,6 +36,7 @@ export class UI {
   bindButtons(handlers) {
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('btn-start', handlers.start);
+    on('btn-start-plague', handlers.startPlague);
     on('btn-help', () => this.showScreen('help'));
     on('btn-help-close', () => this.showScreen('title'));
     on('btn-again', handlers.again);
@@ -46,6 +47,17 @@ export class UI {
     $('btn-reroll').onclick = () => this.rewardReroll?.();
     $('opt-shake').onchange = (e) => { this.game.shakeEnabled = e.target.checked; };
     $('opt-sound').onchange = (e) => { this.game.audio.setMuted(!e.target.checked); };
+  }
+
+  applyKit(kit) {
+    if (!kit || !kit.skills) return;
+    for (const slot of ['q', 'e', 'c']) {
+      const el = this.skills[slot];
+      if (!el) continue;
+      const d = kit.skills[slot];
+      el.querySelector('.glyph').textContent = d.glyph;
+      el.querySelector('.name').textContent = d.name;
+    }
   }
 
   showScreen(name) {
@@ -67,13 +79,13 @@ export class UI {
     if (!p) return;
     const hpPct = clamp(p.hp / p.maxHp, 0, 1);
     this.hpFill.style.transform = `scaleX(${hpPct})`;
-    this.hpText.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+    this.hpText.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}${p.shield > 0 ? `  (+${Math.ceil(p.shield)})` : ''}`;
     document.getElementById('vignette').classList.toggle('low', hpPct < 0.3);
     this.emberFill.style.transform = `scaleX(${clamp(p.ember / 100, 0, 1)})`;
     this.emberText.textContent = `余烬 ${Math.floor(p.ember)}`;
     this.goldText.textContent = p.gold;
 
-    const cds = { attack: 0, dash: p.dashCd / 1.1, q: p.cd.q / (7 * p.stats.cooldown), e: p.cd.e / (5 * p.stats.cooldown), c: p.cd.c / (6 * p.stats.cooldown), r: 1 - p.ember / 100 };
+    const cds = { attack: 0, dash: p.dashCd / 1.1, q: p.cd.q / Math.max(0.01, p.cdMax.q), e: p.cd.e / Math.max(0.01, p.cdMax.e), c: p.cd.c / Math.max(0.01, p.cdMax.c), r: 1 - p.ember / 100 };
     for (const k in this.skills) {
       const el = this.skills[k];
       const v = clamp(cds[k] ?? 0, 0, 1);
@@ -138,7 +150,8 @@ export class UI {
     const p = worldToScreen(pos.clone().add({ x: 0, y: 0.4, z: 0 }), this.game.camera, window.innerWidth, window.innerHeight);
     if (!p.visible) return;
     const el = document.createElement('div');
-    el.className = 'dmg ' + (type === 'fire' ? 'fire' : type === 'ice' ? 'ice' : type === 'heal' ? 'heal' : '') + (crit ? ' crit' : '');
+    const tcls = type === 'fire' ? 'fire' : type === 'ice' ? 'ice' : type === 'heal' ? 'heal' : type === 'lightning' ? 'lightning' : type === 'poison' ? 'poison' : type === 'holy' ? 'holy' : '';
+    el.className = 'dmg ' + tcls + (crit ? ' crit' : '');
     el.textContent = (type === 'heal' ? '+' : '') + amount;
     el.style.left = p.x + 'px';
     el.style.top = p.y + 'px';
@@ -183,11 +196,16 @@ export class UI {
   setBossBar(boss) {
     this.boss = boss;
     this.bossBar.classList.remove('hidden');
+    const nameEl = this.bossBar.querySelector('.boss-name');
+    if (nameEl) nameEl.innerHTML = `${boss.name}<span>${boss.subtitle || ''}</span>`;
     this.bossPhase.textContent = '第一阶段';
   }
 
   setBossPhase(n) {
-    this.bossPhase.textContent = n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣';
+    const plague = this.boss && this.boss.variant === 'plague';
+    this.bossPhase.textContent = plague
+      ? (n === 2 ? '第二阶段 · 疫潮与图腾' : '第三阶段 · 溺亡之环')
+      : (n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣');
     this.bossBar.animate([
       { opacity: 0.4 }, { opacity: 1 },
     ], { duration: 500 });

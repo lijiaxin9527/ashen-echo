@@ -17,14 +17,18 @@ const AFFIX_DEFS = {
   emberRecycle: { name: '余烬回收', icon: '循', type: '资源', rarity: 'rare', rarityLabel: '异质 · 资源', desc: '每次击杀使所有技能冷却减少 1 秒。' },
   sacrifice: { name: '献祭', icon: '祭', type: '风险', rarity: 'rare', rarityLabel: '异质 · 风险', desc: '技能消耗 8 生命，但冷却缩短 35%。生命不足时无法施放。' },
   doubleCast: { name: '双重施法', icon: '双', type: '触发', rarity: 'relic', rarityLabel: '圣痕 · 触发', desc: 'Q/E/C 有 20% 概率重复施放一次（不重复触发词条）。' },
+  conductive: { name: '导电', icon: '雷', type: '形', rarity: 'rare', rarityLabel: '异质 · 形', desc: '电弧链额外跳跃 2 次，且不再衰减伤害。' },
+  plagueSeed: { name: '疫种', icon: '疫', type: '形', rarity: 'rare', rarityLabel: '异质 · 形', desc: '疫雾范围 +1.2m、持续 +2s；中毒敌人死亡时留下 3.5s 毒云。' },
+  shieldBurst: { name: '护盾爆裂', icon: '盾', type: '触发', rarity: 'rare', rarityLabel: '异质 · 触发', desc: '圣辉护盾破碎时伤害 +55%，范围 +1.2m。' },
   vitality: { name: '生命', icon: '血', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '最大生命 +20，并立即回复 20。' },
   fury: { name: '狂怒', icon: '怒', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '所有伤害 +12%。' },
   focus: { name: '专注', icon: '准', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '暴击率 +10%。' },
   swift: { name: '疾行', icon: '疾', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '移动速度 +8%。' },
+  leech: { name: '吸血', icon: '噬', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '造成伤害的 4% 转化为生命。' },
 };
 
-const MECHANICS = ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast'];
-const STATS = ['vitality', 'fury', 'focus', 'swift'];
+const MECHANICS = ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'conductive', 'plagueSeed', 'shieldBurst'];
+const STATS = ['vitality', 'fury', 'focus', 'swift', 'leech'];
 
 const UNLOCKS = [
   { id: 'vitality', name: '生命上限 +8%', desc: '永久：最大生命 100 → 108', cost: 60 },
@@ -32,12 +36,35 @@ const UNLOCKS = [
   { id: 'emberGain', name: '余烬亲和', desc: '永久：结算余烬 +25%', cost: 80 },
 ];
 
+const KITS = {
+  ember: {
+    name: '断钟者',
+    desc: '冲刺取消三段斩，贴脸爆发',
+    skills: {
+      q: { name: '烬火突进', glyph: '烬', cd: 7 },
+      e: { name: '扇刃回响', glyph: '刃', cd: 5 },
+      c: { name: '霜棱穿刺', glyph: '霜', cd: 6 },
+    },
+  },
+  plague: {
+    name: '疫潮祭司',
+    desc: '毒雾铺场、电弧连锁、护盾反打',
+    skills: {
+      q: { name: '疫雾', glyph: '疫', cd: 8 },
+      e: { name: '电弧链', glyph: '雷', cd: 7 },
+      c: { name: '圣辉护盾', glyph: '盾', cd: 9 },
+    },
+  },
+};
+
 const ROOMS = [
   { name: '残响中殿', kicker: '第一层 · 锈钟回廊', type: 'combat', rune: '#c9a063', enemies: [['thrall', 0, 2], ['thrall', -4, 0], ['thrall', 4, 0]] },
-  { name: '溺亡回廊', kicker: '第一层 · 锈钟回廊', type: 'combat', rune: '#6fa8c9', enemies: [['thrall', -5, 1], ['thrall', 5, 1], ['acolyte', -4, -5], ['acolyte', 4, -5]] },
-  { name: '钟楼前庭', kicker: '第一层 · 锈钟回廊', type: 'elite', rune: '#c9a063', enemies: [['monk', 0, -4], ['thrall', -5, 0], ['thrall', 5, 0]] },
+  { name: '溺亡回廊', kicker: '第一层 · 锈钟回廊', type: 'combat', rune: '#6fa8c9', enemies: [['thrall', -5, 1], ['thrall', 5, 1], ['acolyte', -4, -5], ['zealot', 4, -2]] },
+  { name: '钟楼前庭', kicker: '第一层 · 锈钟回廊', type: 'elite', rune: '#c9a063', enemies: [['monk', 0, -4], ['widow', -5, -1], ['thrall', 5, 0]] },
   { name: '余烬圣所', kicker: '第一层 · 锈钟回廊', type: 'rest', rune: '#ffb060', enemies: [] },
   { name: '主教座堂', kicker: '第一层 · 终末', type: 'boss', rune: '#c23a44', enemies: [] },
+  { name: '疫潮集市', kicker: '第二层 · 溺亡市集', type: 'combat', rune: '#6a8f4a', enemies: [['widow', -5, -2], ['widow', 5, -2], ['zealot', 0, 2], ['thrall', -3, 3], ['acolyte', 3, -6]] },
+  { name: '圣母寝宫', kicker: '第二层 · 终末', type: 'boss', rune: '#4e8f1f', enemies: [] },
 ];
 
 export class Game {
@@ -92,6 +119,7 @@ export class Game {
     this.projectiles = [];
     this.firePatches = [];
     this.iceFields = [];
+    this.poisonClouds = [];
     this.spikeAnims = [];
     this.boss = null;
     this.arena = null;
@@ -111,11 +139,12 @@ export class Game {
     this.tmpV = new THREE.Vector3();
 
     this.ui.bindButtons({
-      start: () => this.startRun(),
-      again: () => this.startRun(),
+      start: () => this.startRun('ember'),
+      startPlague: () => this.startRun('plague'),
+      again: () => this.startRun(this.lastKit || 'ember'),
       menu: () => this.toMenu(),
       resume: () => this.togglePause(false),
-      restart: () => this.startRun(),
+      restart: () => this.startRun(this.lastKit || 'ember'),
       quit: () => this.toMenu(),
     });
     this.isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window) || this.qp.has('touch');
@@ -201,6 +230,7 @@ export class Game {
     this.timers.length = 0;
     this.firePatches.length = 0;
     this.iceFields.length = 0;
+    this.poisonClouds.length = 0;
     this.spikeAnims.forEach((s) => this.scene.remove(s.group));
     this.spikeAnims.length = 0;
     this.vfx.clear();
@@ -210,25 +240,31 @@ export class Game {
     }
   }
 
-  startRun() {
+  startRun(kit = 'ember') {
+    this.lastKit = kit;
     this.audio.unlock();
     this.audio.startAmbient();
     this.clearRun();
     this.arena?.dispose();
     this.arena = null;
     this.roomIndex = 0;
+    this.floor = 1;
     this.kills = 0;
     this.runTime = 0;
     this.cleared = false;
     this.transitioning = false;
     this.camMenu = false;
     this.player = new Player(this, new THREE.Vector3(0, 0, 9));
+    this.player.kit = kit;
+    this.player.skillDefs = KITS[kit].skills;
+    this.player.cdMax = { q: KITS[kit].skills.q.cd, e: KITS[kit].skills.e.cd, c: KITS[kit].skills.c.cd };
+    this.ui.applyKit(KITS[kit]);
     if (this.meta.unlocks.includes('vitality')) {
       this.player.maxHp = 108;
       this.player.hp = 108;
     }
     if (this.meta.unlocks.includes('sigil')) {
-      const id = choice(MECHANICS);
+      const id = choice(this.kitMechanics(kit));
       this.applyAffix(id, true);
     }
     this.ui.showHUD(true);
@@ -253,6 +289,7 @@ export class Game {
 
   loadRoom(index, instant = false) {
     this.roomIndex = index;
+    this.floor = index >= 5 ? 2 : 1;
     const room = ROOMS[index];
     this.cleared = false;
     this.transitioning = false;
@@ -262,6 +299,7 @@ export class Game {
     this.timers.length = 0;
     this.firePatches.length = 0;
     this.iceFields.length = 0;
+    this.poisonClouds.length = 0;
     this.arena?.dispose();
     this.arena = buildArena(this.scene, { rune: room.rune, noTex: this.qp.has('notex') });
     this.applyDebugFlags();
@@ -328,7 +366,8 @@ export class Game {
   }
 
   spawnBoss() {
-    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5));
+    const plague = this.roomIndex >= 5;
+    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5), { variant: plague ? 'plague' : 'pendulum', hp: plague ? 2400 : 1650 });
     this.enemies.push(this.boss);
     this.ui.setBossBar(this.boss);
   }
@@ -546,17 +585,23 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- loot
+  kitMechanics(kit) {
+    return kit === 'plague'
+      ? ['conductive', 'plagueSeed', 'shieldBurst', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast']
+      : ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast'];
+  }
+
   rollRewardCards() {
     const p = this.player;
-    const owned = MECHANICS.filter((m) => p.affixes.has(m));
-    let pool = MECHANICS.filter((m) => !p.affixes.has(m));
+    const usable = this.kitMechanics(p.kit).filter((m) => !p.affixes.has(m));
+    let pool = usable.slice();
     if (pool.length < 2) pool = pool.concat(STATS);
     const cards = [];
     const used = new Set();
     while (cards.length < 3) {
       let id;
       if (cards.length < 2 && pool.length) id = choice(pool);
-      else id = choice([...MECHANICS.filter((m) => !used.has(m)), ...STATS]);
+      else id = choice([...usable.filter((m) => !used.has(m)), ...STATS]);
       if (used.has(id)) { if (used.size >= 12) break; continue; }
       used.add(id);
       cards.push({ id, ...AFFIX_DEFS[id] });
@@ -612,6 +657,7 @@ export class Game {
       if (id === 'fury') p.stats.damage += 0.12;
       if (id === 'focus') p.stats.crit += 0.10;
       if (id === 'swift') p.stats.move += 0.08;
+      if (id === 'leech') p.stats.lifesteal += 0.04;
       p.affixIdList = p.affixIdList || [];
       p.affixIdList.push(id);
     }
@@ -747,6 +793,30 @@ export class Game {
       if (f.time <= 0) this.iceFields.splice(i, 1);
     }
 
+    // poison clouds
+    for (let i = this.poisonClouds.length - 1; i >= 0; i--) {
+      const c = this.poisonClouds[i];
+      c.time -= dt;
+      c.tick -= dt;
+      if (c.tick <= 0) {
+        c.tick = 0.5;
+        if (c.hostile) {
+          if (this.player.pos.distanceTo(c.pos) < c.radius + this.player.radius) {
+            this.player.takeDamage(c.dps * 0.5, '疫雾');
+          }
+        } else {
+          for (const e of this.enemies) {
+            if (e.alive && e.pos.distanceTo(c.pos) < c.radius + e.radius) {
+              e.takeDamage(c.dps * 0.5, { element: 'poison', silent: true, from: c.pos });
+              this.player.applyPoison(e, 1);
+              this.vfx.burst(e.pos, [0x8fe04a, 0xd6ff7a], 2, { speed: 1, life: 0.4, size: 0.6, gravity: -1 });
+            }
+          }
+        }
+      }
+      if (c.time <= 0) this.poisonClouds.splice(i, 1);
+    }
+
     // spikes
     for (let i = this.spikeAnims.length - 1; i >= 0; i--) {
       const s = this.spikeAnims[i];
@@ -816,6 +886,8 @@ export class Game {
 
   toast(msg) { this.ui.toast(msg); }
 
+  shakeIf(a) { if (this.shakeEnabled) this.vfx.shake(a); }
+
   damageNumber(pos, n, type, crit) { this.ui.damageNumber(pos, n, type, crit); }
 
   onEnemyKilled(enemy) {
@@ -829,14 +901,33 @@ export class Game {
     }
   }
 
-  onBossDefeated() {
+  onBossDefeated(boss) {
+    this.ui.hideBossBar();
+    if (this.floor === 1 || (boss && boss.variant !== 'plague' && this.roomIndex < 5)) {
+      this.floor = 2;
+      this.player.gold += 150;
+      this.player.ember = 100;
+      this.player.heal(Math.round(this.player.maxHp * 0.35));
+      this.toast('钟摆主教 · 已陨落 · 深渊下沉');
+      this.vfx.shake(0.5);
+      this.vfx.ring(this.player.pos, 0xffc24a, { from: 1, to: 14, life: 1.2 });
+      this.transitioning = true;
+      const fade = document.getElementById('fade');
+      setTimeout(() => { fade.classList.add('on'); }, 900);
+      setTimeout(() => {
+        this.loadRoom(5);
+        this.transitioning = false;
+        fade.classList.remove('on');
+        this.toast('第二层 · 溺亡市集');
+      }, 1700);
+      return;
+    }
     this.state = 'ended';
     this.vfx.shake(0.6);
     this.player.gold += 150;
     this.player.ember = 100;
-    this.toast('钟摆主教 · 已陨落');
+    this.toast('疫潮圣母 · 已陨落');
     setTimeout(() => this.finish(true), 1600);
-    this.ui.hideBossBar();
   }
 
   onPlayerDeath() {
@@ -865,7 +956,7 @@ export class Game {
     }
     this.ui.showEnd({
       win,
-      cause: win ? '你击碎了钟摆，但低语仍在更深处回响。' : `死因：${this.lastDamage}`,
+      cause: win ? (this.floor === 2 ? '你熄灭了疫潮，圣城的第二层安静下来。' : '你击碎了钟摆，但低语仍在更深处回响。') : `死因：${this.lastDamage}`,
       room: this.roomIndex + 1,
       kills: this.kills,
       time: formatTime(this.runTime),

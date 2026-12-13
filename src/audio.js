@@ -132,6 +132,21 @@ export class Audio {
         this.tone(160, 1.6, 'sawtooth', 0.2, 30);
         this.noise(1.4, 0.14, 'lowpass', 700, 0.6, 60);
         break;
+      case 'poison':
+        this.noise(0.5, 0.12, 'lowpass', 700, 0.8, 240);
+        this.tone(110, 0.5, 'sine', 0.08, 70);
+        break;
+      case 'chain':
+        for (let i = 0; i < 4; i++) {
+          this.noise(0.06, 0.12, 'highpass', 2200 + i * 300, 1.2, 5000, i * 0.05);
+          this.tone(800 + i * 120, 0.1, 'square', 0.04, 300, i * 0.05);
+        }
+        break;
+      case 'shield':
+        this.tone(392, 0.4, 'sine', 0.12, 523);
+        this.tone(784, 0.6, 'sine', 0.06, 784, 0.06);
+        this.noise(0.3, 0.06, 'bandpass', 2400, 2, 1200);
+        break;
       case 'heal':
         this.tone(523, 0.2, 'sine', 0.08, 659);
         this.tone(784, 0.35, 'sine', 0.07, 784, 0.1);
