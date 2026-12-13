@@ -1,0 +1,243 @@
+import { worldToScreen, clamp } from './util.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class UI {
+  constructor(game) {
+    this.game = game;
+    this.hpFill = $('hp-fill');
+    this.hpText = $('hp-text');
+    this.emberFill = $('ember-fill');
+    this.emberText = $('ember-text');
+    this.goldText = $('gold-text');
+    this.affixList = $('affix-list');
+    this.affixCount = $('affix-count');
+    this.roomKicker = $('room-kicker');
+    this.roomTitle = $('room-title');
+    this.roomObjective = $('room-objective');
+    this.bossBar = $('boss-bar');
+    this.bossFill = $('boss-fill');
+    this.bossPhase = $('boss-phase');
+    this.minimap = $('minimap');
+    this.hint = $('hint');
+    this.damageLayer = $('damage-layer');
+    this.cards = $('reward-cards');
+    this.rewardScreen = $('screen-reward');
+    this.endScreen = $('screen-end');
+    this.pauseScreen = $('screen-pause');
+    this.skills = {};
+    for (const el of document.querySelectorAll('.skill')) this.skills[el.dataset.skill] = el;
+    this.enemyBars = new Map();
+    this.hintTimer = 0;
+    this.boss = null;
+    this.lastAffixHTML = '';
+  }
+
+  bindButtons(handlers) {
+    const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    on('btn-start', handlers.start);
+    on('btn-help', () => this.showScreen('help'));
+    on('btn-help-close', () => this.showScreen('title'));
+    on('btn-again', handlers.again);
+    on('btn-menu', handlers.menu);
+    on('btn-resume', handlers.resume);
+    on('btn-restart', handlers.restart);
+    on('btn-quit', handlers.quit);
+    $('btn-reroll').onclick = () => this.rewardReroll?.();
+    $('opt-shake').onchange = (e) => { this.game.shakeEnabled = e.target.checked; };
+    $('opt-sound').onchange = (e) => { this.game.audio.setMuted(!e.target.checked); };
+  }
+
+  showScreen(name) {
+    for (const id of ['title', 'help', 'reward', 'end', 'pause']) {
+      const el = $('screen-' + id);
+      if (el) el.classList.toggle('hidden', id !== name);
+    }
+    if (!name) {
+      for (const id of ['title', 'help', 'reward', 'end', 'pause']) $('screen-' + id)?.classList.add('hidden');
+    }
+  }
+
+  hideScreens() { this.showScreen(null); }
+
+  showHUD(v) { $('hud').classList.toggle('hidden', !v); }
+
+  updateHUD() {
+    const p = this.game.player;
+    if (!p) return;
+    const hpPct = clamp(p.hp / p.maxHp, 0, 1);
+    this.hpFill.style.transform = `scaleX(${hpPct})`;
+    this.hpText.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+    document.getElementById('vignette').classList.toggle('low', hpPct < 0.3);
+    this.emberFill.style.transform = `scaleX(${clamp(p.ember / 100, 0, 1)})`;
+    this.emberText.textContent = `余烬 ${Math.floor(p.ember)}`;
+    this.goldText.textContent = p.gold;
+
+    const cds = { attack: 0, dash: p.dashCd / 1.1, q: p.cd.q / (7 * p.stats.cooldown), e: p.cd.e / (5 * p.stats.cooldown), c: p.cd.c / (6 * p.stats.cooldown), r: 1 - p.ember / 100 };
+    for (const k in this.skills) {
+      const el = this.skills[k];
+      const v = clamp(cds[k] ?? 0, 0, 1);
+      el.querySelector('.cd').style.setProperty('--p', `${v * 100}%`);
+      const ready = k === 'r' ? p.ember >= 100 : (k === 'attack' ? true : (k === 'dash' ? p.dashCd <= 0 : p.cd[k] <= 0));
+      el.classList.toggle('ready', ready);
+    }
+
+    const html = p.affixIdList.map((a) => {
+      const def = this.game.affixDefs[a];
+      return `<li><b>${def.icon}</b> ${def.name}</li>`;
+    }).join('');
+    if (html !== this.lastAffixHTML) {
+      this.lastAffixHTML = html;
+      this.affixList.innerHTML = html;
+      this.affixCount.textContent = p.affixIdList.length;
+    }
+
+    for (const [bar, enemy] of this.enemyBars) {
+      if (!enemy.alive) { this.removeEnemyBar(bar); continue; }
+      this.positionEnemyBar(bar, enemy);
+    }
+    if (this.boss && this.boss.alive) {
+      this.bossFill.style.transform = `scaleX(${clamp(this.boss.hp / this.boss.maxHp, 0, 1)})`;
+    }
+  }
+
+  setRoom(kicker, title, objective) {
+    this.roomKicker.textContent = kicker;
+    this.roomTitle.textContent = title;
+    this.roomObjective.textContent = objective;
+  }
+
+  setMinimap(total, current) {
+    this.minimap.innerHTML = '';
+    for (let i = 0; i < total; i++) {
+      const el = document.createElement('i');
+      if (i < current) el.className = 'done';
+      if (i === current) el.className = 'now';
+      this.minimap.appendChild(el);
+    }
+  }
+
+  toast(msg, dur = 2200) {
+    this.hint.textContent = msg;
+    this.hint.classList.add('show');
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => this.hint.classList.remove('show'), dur);
+  }
+
+  flashHurt() {
+    const v = $('vignette');
+    v.animate([
+      { boxShadow: 'inset 0 0 0 rgba(194,58,68,0)' },
+      { boxShadow: 'inset 0 0 120px rgba(194,58,68,.55)' },
+      { boxShadow: 'inset 0 0 0 rgba(194,58,68,0)' },
+    ], { duration: 320, easing: 'ease-out' });
+  }
+
+  damageNumber(pos, amount, type = 'physical', crit = false) {
+    if (!this.game.camera) return;
+    const p = worldToScreen(pos.clone().add({ x: 0, y: 0.4, z: 0 }), this.game.camera, window.innerWidth, window.innerHeight);
+    if (!p.visible) return;
+    const el = document.createElement('div');
+    el.className = 'dmg ' + (type === 'fire' ? 'fire' : type === 'ice' ? 'ice' : type === 'heal' ? 'heal' : '') + (crit ? ' crit' : '');
+    el.textContent = (type === 'heal' ? '+' : '') + amount;
+    el.style.left = p.x + 'px';
+    el.style.top = p.y + 'px';
+    this.damageLayer.appendChild(el);
+    el.animate([
+      { transform: 'translate(-50%,-50%) scale(.7)', opacity: 0 },
+      { transform: 'translate(-50%,-60%) scale(1.08)', opacity: 1, offset: 0.18 },
+      { transform: 'translate(-50%,-140%) scale(1)', opacity: 0 },
+    ], { duration: crit ? 950 : 780, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => el.remove();
+  }
+
+  createEnemyBar(enemy) {
+    const el = document.createElement('div');
+    el.className = 'ebar';
+    el.innerHTML = '<i></i>';
+    $('damage-layer').appendChild(el);
+    this.enemyBars.set(el, enemy);
+    return el;
+  }
+
+  positionEnemyBar(el, enemy) {
+    const p = worldToScreen(enemy.pos.clone().add({ x: 0, y: enemy.height || 1.4, z: 0 }), this.game.camera, window.innerWidth, window.innerHeight);
+    if (!p.visible) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.style.left = p.x + 'px';
+    el.style.top = p.y + 'px';
+    const pct = clamp(enemy.hp / enemy.maxHp, 0, 1);
+    el.firstChild.style.transform = `scaleX(${pct})`;
+    el.style.opacity = pct < 0.999 ? 1 : 0.35;
+  }
+
+  removeEnemyBar(el) {
+    el.remove();
+    this.enemyBars.delete(el);
+  }
+
+  clearEnemyBars() {
+    for (const el of this.enemyBars.keys()) el.remove();
+    this.enemyBars.clear();
+  }
+
+  setBossBar(boss) {
+    this.boss = boss;
+    this.bossBar.classList.remove('hidden');
+    this.bossPhase.textContent = '第一阶段';
+  }
+
+  setBossPhase(n) {
+    this.bossPhase.textContent = n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣';
+    this.bossBar.animate([
+      { opacity: 0.4 }, { opacity: 1 },
+    ], { duration: 500 });
+  }
+
+  hideBossBar() {
+    this.bossBar.classList.add('hidden');
+    this.boss = null;
+  }
+
+  showReward(cards, onPick) {
+    this.cards.innerHTML = '';
+    const rb = $('btn-reroll');
+    if (rb) {
+      rb.disabled = !this.game.player || this.game.player.gold < 40;
+      rb.textContent = `重随三选一（40 金）· 当前 ${this.game.player ? this.game.player.gold : 0}`;
+    }
+    cards.forEach((c, i) => {
+      const el = document.createElement('div');
+      el.className = `card ${c.rarity || ''}`;
+      el.innerHTML = `
+        <div class="num">${i + 1}</div>
+        <div class="rarity">${c.rarityLabel || '烙印'}</div>
+        <div class="icon">${c.icon}</div>
+        <span class="type">${c.type}</span>
+        <h3>${c.name}</h3>
+        <p>${c.desc}</p>
+        <div class="pick">点击嵌入 · 按 ${i + 1}</div>`;
+      el.onclick = () => onPick(i);
+      this.cards.appendChild(el);
+    });
+    this.showScreen('reward');
+    this.rewardPick = onPick;
+  }
+
+  hideReward() { this.showScreen(null); }
+
+  showEnd(data) {
+    $('end-kicker').textContent = data.win ? '钟声止息' : '你被低语吞没';
+    $('end-title').textContent = data.win ? '深渊记住了你的名字' : '死亡不是终点';
+    $('end-cause').textContent = data.cause || '';
+    $('end-stats').innerHTML = `
+      <div>抵达房间<b>${data.room}</b></div>
+      <div>击杀<b>${data.kills}</b></div>
+      <div>本局时长<b>${data.time}</b></div>`;
+    $('end-next').innerHTML = data.next;
+    this.showScreen('end');
+  }
+
+  showPause(v) {
+    this.pauseScreen.classList.toggle('hidden', !v);
+  }
+}

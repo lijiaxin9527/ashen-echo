@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>灰烬回响 ASHEN ECHO — 垂直切片</title>
+<meta name="description" content="等距视角暗黑动作肉鸽垂直切片：八方向移动、烙印改写技能、钟摆主教。" />
+<meta property="og:title" content="灰烬回响 ASHEN ECHO — 垂直切片" />
+<meta property="og:description" content="八方向动作肉鸽：把烙印嵌进技能，击败钟摆主教。" />
+<meta name="theme-color" content="#06070b" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23090b12'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23c9a063' stroke-width='3'/%3E%3Cpath d='M32 10 L38 28 L56 32 L38 36 L32 54 L26 36 L8 32 L26 28 Z' fill='%23ff6a2a'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="vitals">
+        <div class="bar hp"><div class="fill" id="hp-fill"></div><span id="hp-text">100 / 100</span></div>
+        <div class="bar ember"><div class="fill" id="ember-fill"></div><span id="ember-text">余烬 0</span></div>
+        <div class="gold-line"><span class="coin"></span><span id="gold-text">0</span></div>
+      </div>
+      <div class="room-info">
+        <div class="room-kicker" id="room-kicker">第一层 · 锈钟回廊</div>
+        <div class="room-title" id="room-title">残响中殿</div>
+        <div class="room-objective" id="room-objective">清除所有敌人</div>
+      </div>
+      <div class="affix-panel">
+        <div class="panel-title">烙印 <span id="affix-count">0</span></div>
+        <ul id="affix-list"></ul>
+      </div>
+    </div>
+
+    <div id="boss-bar" class="boss-bar hidden">
+      <div class="boss-name">钟摆主教 <span>BISHOP OF THE PENDULUM</span></div>
+      <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+      <div class="boss-phase" id="boss-phase">第一阶段</div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="minimap" id="minimap"></div>
+      <div class="skills" id="skills">
+        <div class="skill" data-skill="attack"><div class="key">LMB</div><div class="glyph">斩</div><div class="cd"></div><div class="name">裂钟斩</div></div>
+        <div class="skill" data-skill="dash"><div class="key">空格</div><div class="glyph">闪</div><div class="cd"></div><div class="name">疾步</div></div>
+        <div class="skill" data-skill="q"><div class="key">Q</div><div class="glyph">烬</div><div class="cd"></div><div class="name">烬火突进</div></div>
+        <div class="skill" data-skill="e"><div class="key">E</div><div class="glyph">刃</div><div class="cd"></div><div class="name">扇刃回响</div></div>
+        <div class="skill" data-skill="c"><div class="key">C</div><div class="glyph">霜</div><div class="cd"></div><div class="name">霜棱穿刺</div></div>
+        <div class="skill ult" data-skill="r"><div class="key">R</div><div class="glyph">裁</div><div class="cd"></div><div class="name">终末审判</div><div class="cost">100</div></div>
+      </div>
+    </div>
+
+    <div id="hint" class="hint"></div>
+    <div id="damage-layer"></div>
+  </div>
+
+  <!-- TITLE -->
+  <div id="screen-title" class="screen">
+    <div class="title-wrap">
+      <div class="eyebrow">垂直切片 · 第一层 · v0.1</div>
+      <h1>灰烬回响</h1>
+      <div class="en-title">ASHEN ECHO</div>
+      <p class="tagline">把 Boss 的心脏挖出来，嵌进你的技能里。</p>
+      <div class="title-actions">
+        <button id="btn-start" class="btn primary">进入深渊</button>
+        <button id="btn-help" class="btn ghost">操作与规则</button>
+      </div>
+      <div class="title-meta">
+        <div class="meta-row"><span>余烬</span><b id="meta-ember">0</b></div>
+        <div class="meta-row"><span>最深抵达</span><b id="meta-depth">未深入</b></div>
+      </div>
+      <div class="unlocks" id="unlocks"></div>
+      <div class="title-foot">WASD 移动 · 鼠标瞄准 · 左键攻击 · 空格冲刺 · Q/E/C 技能 · R 大招</div>
+    </div>
+  </div>
+
+  <!-- HELP -->
+  <div id="screen-help" class="screen hidden">
+    <div class="panel wide">
+      <h2>操作与规则</h2>
+      <div class="help-grid">
+        <div>
+          <h3>移动与战斗</h3>
+          <ul class="clean">
+            <li><b>WASD</b> 八方向移动（斜向已归一化）</li>
+            <li><b>鼠标</b> 独立瞄准，角色始终面向准心</li>
+            <li><b>左键</b> 三段斩，第三段击退</li>
+            <li><b>空格</b> 八方向冲刺，带无敌帧</li>
+            <li><b>Q</b> 烬火突进 · <b>E</b> 扇刃回响 · <b>C</b> 霜棱穿刺</li>
+            <li><b>R</b> 终末审判（需 100 余烬）</li>
+          </ul>
+        </div>
+        <div>
+          <h3>这一局</h3>
+          <ul class="clean">
+            <li>清空房间 → 三选一烙印 → 走进北门</li>
+            <li>击败精英与钟摆主教</li>
+            <li>烙印会<b>改写技能行为</b>，不只是加数值</li>
+            <li>死亡会带回余烬，可在圣所解锁</li>
+          </ul>
+        </div>
+      </div>
+      <h3>预警语言</h3>
+      <p class="muted">琥珀色地面 = 即将造成伤害；缺口与暗区 = 安全。Boss 致命攻击预警 ≥0.8 秒。界面可关闭屏幕震动。</p>
+      <div class="panel-actions"><button id="btn-help-close" class="btn primary">返回</button></div>
+    </div>
+  </div>
+
+  <!-- REWARD -->
+  <div id="screen-reward" class="screen hidden">
+    <div class="reward-wrap">
+      <div class="eyebrow">房间已净化</div>
+      <h2>选择一枚烙印</h2>
+      <p class="muted">嵌入你的技能。形状词条会改变行为，数值词条只改变面板。</p>
+      <div class="cards" id="reward-cards"></div>
+      <div class="reward-foot">按 1 / 2 / 3 选择 · 选择后北门开启<br><button id="btn-reroll" class="btn ghost small-btn">重随三选一（40 金）</button></div>
+    </div>
+  </div>
+
+  <!-- END -->
+  <div id="screen-end" class="screen hidden">
+    <div class="panel end-panel">
+      <div class="eyebrow" id="end-kicker">你被低语吞没</div>
+      <h2 id="end-title">死亡不是终点</h2>
+      <p id="end-cause" class="muted"></p>
+      <div class="end-stats" id="end-stats"></div>
+      <div class="end-next" id="end-next"></div>
+      <div class="panel-actions">
+        <button id="btn-again" class="btn primary">再入深渊</button>
+        <button id="btn-menu" class="btn ghost">返回圣所</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div id="screen-pause" class="screen hidden">
+    <div class="panel">
+      <h2>暂停</h2>
+      <p class="muted">低语暂时退去。</p>
+      <div class="pause-toggles">
+        <label class="toggle"><input type="checkbox" id="opt-shake" checked /> 屏幕震动</label>
+        <label class="toggle"><input type="checkbox" id="opt-sound" checked /> 音效</label>
+      </div>
+      <div class="panel-actions">
+        <button id="btn-resume" class="btn primary">继续</button>
+        <button id="btn-restart" class="btn ghost">重新开始</button>
+        <button id="btn-quit" class="btn ghost">返回圣所</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="touch">
+    <div id="stick-zone"></div>
+    <div id="stick-base"></div>
+    <div id="stick-knob"></div>
+    <button class="tbtn" id="tb-atk">斩</button>
+    <button class="tbtn" id="tb-dash">闪</button>
+    <button class="tbtn" id="tb-q">烬</button>
+    <button class="tbtn" id="tb-e">刃</button>
+    <button class="tbtn" id="tb-c">霜</button>
+    <button class="tbtn" id="tb-r">裁</button>
+  </div>
+
+  <div id="fade"></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
