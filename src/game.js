@@ -25,10 +25,24 @@ const AFFIX_DEFS = {
   focus: { name: '专注', icon: '准', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '暴击率 +10%。' },
   swift: { name: '疾行', icon: '疾', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '移动速度 +8%。' },
   leech: { name: '吸血', icon: '噬', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '造成伤害的 4% 转化为生命。' },
+  execute: { name: '处决', icon: '决', type: '触发', rarity: 'rare', rarityLabel: '异质 · 触发', desc: '对生命低于 18% 的非 Boss 敌人直接斩杀。' },
+  combo: { name: '连击', icon: '连', type: '资源', rarity: 'rare', rarityLabel: '异质 · 资源', desc: '连续命中每次 +5% 伤害，最多 5 层；2.5 秒未命中清空。' },
+  overcharge: { name: '超载', icon: '溢', type: '资源', rarity: 'rare', rarityLabel: '异质 · 资源', desc: '余烬达到 100 时获得 25 护盾，余烬回落后可再次触发。' },
+  thorns: { name: '荆棘', icon: '棘', type: '触发', rarity: 'rare', rarityLabel: '异质 · 触发', desc: '受到伤害时，对 4m 内最近敌人反弹 40% 伤害。' },
+  hunt: { name: '猎杀', icon: '猎', type: '触发', rarity: 'rare', rarityLabel: '异质 · 触发', desc: '击杀后 4 秒内移动速度 +15%。' },
+  echoCast: { name: '回响', icon: '响', type: '资源', rarity: 'rare', rarityLabel: '异质 · 资源', desc: '施放技能时有 15% 概率立即重置该技能冷却。' },
+  bloodDebt: { name: '血债', icon: '债', type: '风险', rarity: 'rare', rarityLabel: '异质 · 风险', desc: '受到伤害的 30% 记为血债（上限 60），下次攻击附加等额伤害。' },
+  frostbite: { name: '霜噬', icon: '噬', type: '形', rarity: 'rare', rarityLabel: '异质 · 形', desc: '攻击被减速的敌人时伤害 +20%。' },
+  guard: { name: '余烬护体', icon: '护', type: '触发', rarity: 'rare', rarityLabel: '异质 · 触发', desc: '每次击杀获得 10 护盾（上限 40）。' },
+  armor: { name: '护甲', icon: '甲', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '护甲 +10（减伤 armor/(armor+120)）。' },
+  greed: { name: '贪婪', icon: '金', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '金币获取 +20%。' },
+  resist: { name: '抗性', icon: '抗', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '受到的所有伤害 -8%。' },
+  critDmg: { name: '暴伤', icon: '暴', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '暴击伤害 +25%。' },
+  dashCd: { name: '疾步', icon: '步', type: '质', rarity: 'magic', rarityLabel: '铭记 · 数值', desc: '冲刺冷却 -15%。' },
 };
 
-const MECHANICS = ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'conductive', 'plagueSeed', 'shieldBurst'];
-const STATS = ['vitality', 'fury', 'focus', 'swift', 'leech'];
+const MECHANICS = ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'conductive', 'plagueSeed', 'shieldBurst', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'frostbite', 'guard'];
+const STATS = ['vitality', 'fury', 'focus', 'swift', 'leech', 'armor', 'greed', 'resist', 'critDmg', 'dashCd'];
 
 const UNLOCKS = [
   { id: 'vitality', name: '生命上限 +8%', desc: '永久：最大生命 100 → 108', cost: 60 },
@@ -64,7 +78,15 @@ const ROOMS = [
   { name: '余烬圣所', kicker: '第一层 · 锈钟回廊', type: 'rest', rune: '#ffb060', enemies: [] },
   { name: '主教座堂', kicker: '第一层 · 终末', type: 'boss', rune: '#c23a44', enemies: [] },
   { name: '疫潮集市', kicker: '第二层 · 溺亡市集', type: 'combat', rune: '#6a8f4a', enemies: [['widow', -5, -2], ['widow', 5, -2], ['zealot', 0, 2], ['thrall', -3, 3], ['acolyte', 3, -6]] },
+  { name: '溃烂长廊', kicker: '第二层 · 溺亡市集', type: 'elite', rune: '#6a8f4a', enemies: [['monk', 0, -3], ['widow', -5, -1], ['acolyte', 5, -5]] },
+  { name: '溺亡商队', kicker: '第二层 · 黑市', type: 'shop', rune: '#c9a063', enemies: [] },
   { name: '圣母寝宫', kicker: '第二层 · 终末', type: 'boss', rune: '#4e8f1f', enemies: [] },
+  { name: '星骸前厅', kicker: '第三层 · 星骸深井', type: 'combat', rune: '#8a5cff', enemies: [['archer', -5, -3], ['mirror', 4, -2], ['zealot', 0, 3], ['thrall', -4, 4]] },
+  { name: '无面画廊', kicker: '第三层 · 星骸深井', type: 'elite', rune: '#8a5cff', enemies: [['monk', 0, -3], ['mirror', -5, 0], ['archer', 5, -4]] },
+  { name: '星骸黑市', kicker: '第三层 · 黑市', type: 'shop', rune: '#8a5cff', enemies: [] },
+  { name: '余烬圣所', kicker: '第三层 · 星骸深井', type: 'rest', rune: '#ffb060', enemies: [] },
+  { name: '收藏家展廊', kicker: '第三层 · 终末', type: 'boss', rune: '#8a5cff', enemies: [] },
+  { name: '卡尔杜恩之眼', kicker: '第三层 · 终局', type: 'boss', rune: '#ffd27a', enemies: [] },
 ];
 
 export class Game {
@@ -289,7 +311,7 @@ export class Game {
 
   loadRoom(index, instant = false) {
     this.roomIndex = index;
-    this.floor = index >= 5 ? 2 : 1;
+    this.floor = index >= 9 ? 3 : index >= 5 ? 2 : 1;
     const room = ROOMS[index];
     this.cleared = false;
     this.transitioning = false;
@@ -315,8 +337,13 @@ export class Game {
 
     if (room.type === 'boss') {
       this.spawnBoss();
-      this.ui.setRoom(room.kicker, room.name, '击败钟摆主教');
-      this.toast('钟摆主教 · 第一声钟鸣');
+      this.ui.setRoom(room.kicker, room.name, `击败${this.boss.name}`);
+      this.toast(`${this.boss.name} · 战斗开始`);
+    } else if (room.type === 'shop') {
+      this.cleared = true;
+      this.arena.setGate(false);
+      this.schedule(0.7, () => this.showShop());
+      this.ui.setRoom(room.kicker, room.name, '与商队交易');
     } else if (room.type === 'rest') {
       const heal = Math.round(this.player.maxHp * 0.3);
       this.player.heal(heal);
@@ -366,19 +393,23 @@ export class Game {
   }
 
   spawnBoss() {
-    const plague = this.roomIndex >= 5;
-    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5), { variant: plague ? 'plague' : 'pendulum', hp: plague ? 2400 : 1650 });
+    const idx = this.roomIndex;
+    let variant = 'pendulum', hp = 1650;
+    if (idx === 8) { variant = 'plague'; hp = 2400; }
+    else if (idx === 13) { variant = 'collector'; hp = 3000; }
+    else if (idx === 14) { variant = 'eye'; hp = 3600; }
+    this.boss = new Boss(this, new THREE.Vector3(0, 0, -6.5), { variant, hp });
     this.enemies.push(this.boss);
     this.ui.setBossBar(this.boss);
   }
 
-  spawnEnemyProjectile(pos, dir, damage, color) {
+  spawnEnemyProjectile(pos, dir, damage, color, speed = 9) {
     const geo = new THREE.SphereGeometry(0.18, 8, 6);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
     m.position.copy(pos);
     this.scene.add(m);
     const d = dir.clone().setY(0).normalize();
-    this.projectiles.push({ mesh: m, pos: pos.clone(), vel: d.multiplyScalar(9), damage, life: 4, color });
+    this.projectiles.push({ mesh: m, pos: pos.clone(), vel: d.multiplyScalar(speed), damage, life: 4, color });
   }
 
   spawnSwordWave(pos, dir, damage) {
@@ -587,8 +618,45 @@ export class Game {
   // ---------------------------------------------------------------- loot
   kitMechanics(kit) {
     return kit === 'plague'
-      ? ['conductive', 'plagueSeed', 'shieldBurst', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast']
-      : ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast'];
+      ? ['conductive', 'plagueSeed', 'shieldBurst', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'guard']
+      : ['echoWave', 'fanSpread', 'burnBrand', 'frostCore', 'phaseDash', 'emberRecycle', 'sacrifice', 'doubleCast', 'execute', 'combo', 'overcharge', 'thorns', 'hunt', 'echoCast', 'bloodDebt', 'frostbite', 'guard'];
+  }
+
+  showShop() {
+    if (this.state !== 'playing') return;
+    this.state = 'shop';
+    const items = [
+      { id: 'heal', name: '余烬圣水', icon: '愈', desc: '回复 40% 最大生命。', cost: 60 },
+      { id: 'affix', name: '未知烙印', icon: '印', desc: '获得 1 个当前流派可用的随机机制烙印。', cost: 90 },
+      { id: 'maxhp', name: '坚韧之血', icon: '血', desc: '最大生命 +15，并回复 15。', cost: 80 },
+    ];
+    this.shopItems = items;
+    const self = this;
+    this.ui.showShop(items, this.player.gold, (i) => self.buyShopItem(i), () => self.leaveShop());
+  }
+
+  buyShopItem(i) {
+    const item = this.shopItems?.[i];
+    if (!item || item.sold) return;
+    if (this.player.gold < item.cost) { this.toast('金币不足'); return; }
+    this.player.gold -= item.cost;
+    item.sold = true;
+    if (item.id === 'heal') this.player.heal(Math.round(this.player.maxHp * 0.4));
+    else if (item.id === 'affix') {
+      const pool = this.kitMechanics(this.player.kit).filter((m) => !this.player.affixes.has(m));
+      if (pool.length) this.applyAffix(choice(pool));
+      else this.player.gold += item.cost;
+    } else if (item.id === 'maxhp') { this.player.maxHp += 15; this.player.heal(15); }
+    this.audio.play('pickup');
+    this.ui.showShop(this.shopItems, this.player.gold, (idx) => this.buyShopItem(idx), () => this.leaveShop());
+  }
+
+  leaveShop() {
+    this.state = 'playing';
+    this.shopItems = null;
+    this.ui.hideShop();
+    this.arena.setGate(true);
+    this.ui.setRoom(ROOMS[this.roomIndex].kicker, ROOMS[this.roomIndex].name, '北门已开启 · 前往下一间');
   }
 
   rollRewardCards() {
@@ -658,6 +726,11 @@ export class Game {
       if (id === 'focus') p.stats.crit += 0.10;
       if (id === 'swift') p.stats.move += 0.08;
       if (id === 'leech') p.stats.lifesteal += 0.04;
+      if (id === 'armor') p.stats.armor += 10;
+      if (id === 'greed') p.stats.greed += 0.20;
+      if (id === 'resist') p.stats.resist += 0.08;
+      if (id === 'critDmg') p.stats.critMult += 0.25;
+      if (id === 'dashCd') p.stats.dashCd += 0.15;
       p.affixIdList = p.affixIdList || [];
       p.affixIdList.push(id);
     }
@@ -684,7 +757,7 @@ export class Game {
       this.vfx.update(real);
       return;
     }
-    if (this.state === 'paused' || this.state === 'reward' || this.state === 'ended' || this.state === 'end-screen') {
+    if (this.state === 'paused' || this.state === 'reward' || this.state === 'shop' || this.state === 'ended' || this.state === 'end-screen') {
       this.arena?.update(0, this.worldTime);
       return;
     }
@@ -886,13 +959,23 @@ export class Game {
 
   toast(msg) { this.ui.toast(msg); }
 
+  damageEnemyDirect(e, amount, source) {
+    e.takeDamage(amount, { element: 'physical', from: this.player.pos, silent: true });
+    this.vfx.burst(e.pos, [0xc23a44, 0xe8e2d6], 6, { speed: 3, life: 0.3, size: 0.8 });
+  }
+
   shakeIf(a) { if (this.shakeEnabled) this.vfx.shake(a); }
 
   damageNumber(pos, n, type, crit) { this.ui.damageNumber(pos, n, type, crit); }
 
   onEnemyKilled(enemy) {
     this.kills++;
-    const gold = randInt(4, 9);
+    const gold = Math.round(randInt(4, 9) * (1 + this.player.stats.greed));
+    if (this.player.has('hunt')) this.player.huntTime = 4;
+    if (this.player.has('guard')) {
+      this.player.shield = Math.min(40, this.player.shield + 10);
+      this.player.shieldTime = Math.max(this.player.shieldTime, 3.2);
+    }
     this.player.gold += gold;
     this.player.ember = Math.min(100, this.player.ember + 4);
     this.vfx.burst(enemy.pos.clone().setY(1), [0xffc24a, 0xffe2a0], 8, { speed: 2, life: 0.6, size: 0.7, gravity: -1 });
@@ -903,30 +986,30 @@ export class Game {
 
   onBossDefeated(boss) {
     this.ui.hideBossBar();
-    if (this.floor === 1 || (boss && boss.variant !== 'plague' && this.roomIndex < 5)) {
-      this.floor = 2;
-      this.player.gold += 150;
-      this.player.ember = 100;
-      this.player.heal(Math.round(this.player.maxHp * 0.35));
-      this.toast('钟摆主教 · 已陨落 · 深渊下沉');
+    const variant = boss ? boss.variant : 'pendulum';
+    this.player.ember = 100;
+    this.player.gold += 150;
+    this.player.cd = { q: 0, e: 0, c: 0 };
+    if (variant !== 'eye') {
+      const next = variant === 'pendulum' ? 5 : variant === 'plague' ? 9 : 14;
+      this.player.heal(Math.round(this.player.maxHp * (variant === 'collector' ? 0.25 : 0.35)));
+      this.toast(variant === 'collector' ? '收藏家 · 已陨落 · 最深处的眼睁开' : 'Boss 已陨落 · 深渊下沉');
       this.vfx.shake(0.5);
       this.vfx.ring(this.player.pos, 0xffc24a, { from: 1, to: 14, life: 1.2 });
       this.transitioning = true;
       const fade = document.getElementById('fade');
       setTimeout(() => { fade.classList.add('on'); }, 900);
       setTimeout(() => {
-        this.loadRoom(5);
+        this.loadRoom(next);
         this.transitioning = false;
         fade.classList.remove('on');
-        this.toast('第二层 · 溺亡市集');
+        this.toast(next >= 9 ? '第三层 · 星骸深井' : '第二层 · 溺亡市集');
       }, 1700);
       return;
     }
     this.state = 'ended';
     this.vfx.shake(0.6);
-    this.player.gold += 150;
-    this.player.ember = 100;
-    this.toast('疫潮圣母 · 已陨落');
+    this.toast('卡尔杜恩之眼 · 已闭合');
     setTimeout(() => this.finish(true), 1600);
   }
 

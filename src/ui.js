@@ -61,12 +61,12 @@ export class UI {
   }
 
   showScreen(name) {
-    for (const id of ['title', 'help', 'reward', 'end', 'pause']) {
+    for (const id of ['title', 'help', 'reward', 'shop', 'end', 'pause']) {
       const el = $('screen-' + id);
       if (el) el.classList.toggle('hidden', id !== name);
     }
     if (!name) {
-      for (const id of ['title', 'help', 'reward', 'end', 'pause']) $('screen-' + id)?.classList.add('hidden');
+      for (const id of ['title', 'help', 'reward', 'shop', 'end', 'pause']) $('screen-' + id)?.classList.add('hidden');
     }
   }
 
@@ -85,7 +85,7 @@ export class UI {
     this.emberText.textContent = `余烬 ${Math.floor(p.ember)}`;
     this.goldText.textContent = p.gold;
 
-    const cds = { attack: 0, dash: p.dashCd / 1.1, q: p.cd.q / Math.max(0.01, p.cdMax.q), e: p.cd.e / Math.max(0.01, p.cdMax.e), c: p.cd.c / Math.max(0.01, p.cdMax.c), r: 1 - p.ember / 100 };
+    const cds = { attack: 0, dash: p.dashCd / Math.max(0.01, p.dashMax), q: p.cd.q / Math.max(0.01, p.cdMax.q), e: p.cd.e / Math.max(0.01, p.cdMax.e), c: p.cd.c / Math.max(0.01, p.cdMax.c), r: 1 - p.ember / 100 };
     for (const k in this.skills) {
       const el = this.skills[k];
       const v = clamp(cds[k] ?? 0, 0, 1);
@@ -202,10 +202,11 @@ export class UI {
   }
 
   setBossPhase(n) {
-    const plague = this.boss && this.boss.variant === 'plague';
-    this.bossPhase.textContent = plague
-      ? (n === 2 ? '第二阶段 · 疫潮与图腾' : '第三阶段 · 溺亡之环')
-      : (n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣');
+    const v = this.boss ? this.boss.variant : 'pendulum';
+    if (v === 'plague') this.bossPhase.textContent = n === 2 ? '第二阶段 · 疫潮与图腾' : '第三阶段 · 溺亡之环';
+    else if (v === 'collector') this.bossPhase.textContent = n === 2 ? '第二阶段 · 窃取与牢笼' : '第三阶段 · 万相归一';
+    else if (v === 'eye') this.bossPhase.textContent = n === 2 ? '第二阶段 · 重力与回响' : '第三阶段 · 终焉之瞳';
+    else this.bossPhase.textContent = n === 2 ? '第二阶段 · 锁链与侍从' : '第三阶段 · 终末钟鸣';
     this.bossBar.animate([
       { opacity: 0.4 }, { opacity: 1 },
     ], { duration: 500 });
@@ -215,6 +216,29 @@ export class UI {
     this.bossBar.classList.add('hidden');
     this.boss = null;
   }
+
+  showShop(items, gold, onBuy, onLeave) {
+    const wrap = $('shop-items');
+    wrap.innerHTML = '';
+    $('shop-gold').textContent = Math.floor(gold);
+    items.forEach((item, i) => {
+      const el = document.createElement('div');
+      el.className = 'shop-item' + (item.sold ? ' sold' : '');
+      const can = !item.sold && gold >= item.cost;
+      el.innerHTML = `
+        <div class="icon">${item.icon}</div>
+        <h3>${item.name}</h3>
+        <p>${item.desc}</p>
+        <button class="btn ${can ? 'primary' : 'ghost'}" ${can ? '' : 'disabled'}>${item.sold ? '已售出' : (gold >= item.cost ? `购买 · ${item.cost} 金` : `需要 ${item.cost} 金`)}</button>`;
+      const btn = el.querySelector('button');
+      if (can) btn.onclick = () => onBuy(i);
+      wrap.appendChild(el);
+    });
+    $('btn-shop-leave').onclick = () => onLeave();
+    this.showScreen('shop');
+  }
+
+  hideShop() { this.showScreen(null); }
 
   showReward(cards, onPick) {
     this.cards.innerHTML = '';

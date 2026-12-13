@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
 import { TAU, clamp, rand, choice, angleOf, angleDelta, damp } from './util.js';
-import { createPlayerMesh, createThrallMesh, createAcolyteMesh, createMonkMesh, createBossMesh, createWidowMesh, createZealotMesh, createTotemMesh, PALETTE } from './world.js';
+import { createPlayerMesh, createThrallMesh, createAcolyteMesh, createMonkMesh, createBossMesh, createWidowMesh, createZealotMesh, createTotemMesh, createArcherMesh, createMirrorMesh, PALETTE } from './world.js';
 
 const BOUND = 13.4;
 
@@ -23,7 +23,13 @@ export class Player {
     this.aim = new THREE.Vector3(0, 0, 1);
     this.affixes = new Set();
     this.affixIdList = [];
-    this.stats = { damage: 1, crit: 0.05, critMult: 1.5, cooldown: 1, move: 1, lifesteal: 0 };
+    this.stats = { damage: 1, crit: 0.05, critMult: 1.5, cooldown: 1, move: 1, lifesteal: 0, armor: 0, greed: 0, resist: 0, dashCd: 0 };
+    this.comboHits = 0;
+    this.comboTimer = 0;
+    this.huntTime = 0;
+    this.debt = 0;
+    this.overchargeReady = true;
+    this.dashMax = 1.1;
     this.attackTimer = 0;
     this.attackDur = 0.3;
     this.attackIndex = 0;
@@ -66,6 +72,17 @@ export class Player {
     if (this.dead) return;
     this.invuln = Math.max(0, this.invuln - dt);
     this.hurtCd = Math.max(0, this.hurtCd - dt);
+    if (this.comboTimer > 0) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.comboHits = 0; }
+    if (this.huntTime > 0) this.huntTime -= dt;
+    if (this.has('overcharge')) {
+      if (this.ember >= 100 && this.overchargeReady) {
+        this.overchargeReady = false;
+        this.shield = Math.max(this.shield, 25);
+        this.shieldTime = Math.max(this.shieldTime, 3.2);
+        this.game.vfx.ring(this.pos, 0xffb060, { from: 0.3, to: 1.8, life: 0.4 });
+      }
+      if (this.ember < 85) this.overchargeReady = true;
+    }
     if (this.shield > 0) {
       this.shieldTime -= dt;
       const sm = this.mesh.userData.parts.shieldMesh;
@@ -132,7 +149,7 @@ export class Player {
           }
         }
       }
-      if (this.dashTimer <= 0) { this.dashCd = 1.1; }
+      if (this.dashTimer <= 0) { this.dashMax = 1.1 * (1 - this.stats.dashCd); this.dashCd = this.dashMax; }
       this.mesh.position.copy(this.pos);
       this.mesh.rotation.y = this.facing;
       this.animate(dt, 'dash');
@@ -158,7 +175,7 @@ export class Player {
     const move = input.moveWorld ? input.moveWorld.clone() : new THREE.Vector3();
     if (move.lengthSq() > 0) move.normalize();
     const slow = this.attackTimer > 0 ? 0.62 : (this.castLock > 0 ? 0.45 : 1);
-    const target = move.multiplyScalar(this.speed * this.stats.move * slow);
+    const target = move.multiplyScalar(this.speed * this.stats.move * slow * (this.huntTime > 0 ? 1.15 : 1));
     const rate = target.lengthSq() > this.vel.lengthSq() ? this.accel : this.decel;
     const dv = new THREE.Vector3().subVectors(target, this.vel);
     const dl = dv.length();
@@ -310,9 +327,19 @@ export class Player {
   }
 
   dealDamage(enemy, amount, opts = {}) {
-    enemy.takeDamage(amount, { ...opts, from: this.pos });
+    let amt = amount;
+    if (this.has('combo')) amt *= 1 + Math.min(5, this.comboHits) * 0.05;
+    if (this.has('frostbite') && enemy.slow > 0) amt *= 1.2;
+    if (this.has('execute') && !enemy.isBoss && enemy.hp / enemy.maxHp < 0.18) amt = enemy.hp + 20;
+    if (this.has('bloodDebt') && this.debt > 0) {
+      this.game.vfx.burst(enemy.pos, [0xc23a44, 0xff8a6a], 14, { speed: 4, life: 0.4, size: 1.2 });
+      amt += this.debt;
+      this.debt = 0;
+    }
+    enemy.takeDamage(amt, { ...opts, from: this.pos });
+    if (this.has('combo')) { this.comboHits = Math.min(5, this.comboHits + 1); this.comboTimer = 2.5; }
     if (opts.crit) this.game.vfx.shake(0.08);
-    if (this.stats.lifesteal > 0) this.heal(Math.max(1, amount * this.stats.lifesteal));
+    if (this.stats.lifesteal > 0) this.heal(Math.max(1, amt * this.stats.lifesteal));
   }
 
   applyBurn(e, dur, dps) {
@@ -356,6 +383,11 @@ export class Player {
     const baseCd = (this.skillDefs && this.skillDefs[slot] ? this.skillDefs[slot].cd : (slot === 'q' ? 7 : slot === 'e' ? 5 : 6));
     this.cdMax[slot] = baseCd * (this.has('sacrifice') ? 0.65 : 1) * this.stats.cooldown;
     this.cd[slot] = this.cdMax[slot];
+    if (this.has('echoCast') && Math.random() < 0.15) {
+      this.cd[slot] = 0;
+      this.game.vfx.ring(this.pos, 0x9fe8ff, { from: 0.3, to: 1.6, life: 0.35 });
+      this.game.toast('回响：技能冷却重置');
+    }
     this.castLock = 0.18;
     return true;
   }
@@ -611,7 +643,8 @@ export class Player {
     if (this.dead) return;
     if (this.invuln > 0 || this.dashTimer > 0 || this.hurtCd > 0) return;
     this.hurtCd = 0.42;
-    let dmg = Math.max(1, Math.round(amount));
+    const dr = Math.min(0.65, this.stats.resist + this.stats.armor / (this.stats.armor + 120));
+    let dmg = Math.max(1, Math.round(amount * (1 - dr)));
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, dmg);
       this.shield -= absorbed;
@@ -621,6 +654,16 @@ export class Player {
       if (dmg <= 0) { this.game.audio.play('hit', { pitch: 1.4 }); return; }
     }
     this.hp -= dmg;
+    if (this.has('bloodDebt')) this.debt = Math.min(60, this.debt + dmg * 0.3);
+    if (this.has('thorns')) {
+      let near = null, nd = 4;
+      for (const e of this.game.enemies) {
+        if (!e.alive) continue;
+        const d = e.pos.distanceTo(this.pos);
+        if (d < nd) { nd = d; near = e; }
+      }
+      if (near) this.game.damageEnemyDirect(near, dmg * 0.4, '荆棘');
+    }
     this.flash = 0.08;
     this.game.hitstop = Math.max(this.game.hitstop, 0.05);
     this.game.vfx.shake(0.25);
@@ -651,7 +694,13 @@ export class Player {
   }
 
   resetStats() {
-    this.stats = { damage: 1, crit: 0.05, critMult: 1.5, cooldown: 1, move: 1, lifesteal: 0 };
+    this.stats = { damage: 1, crit: 0.05, critMult: 1.5, cooldown: 1, move: 1, lifesteal: 0, armor: 0, greed: 0, resist: 0, dashCd: 0 };
+    this.comboHits = 0;
+    this.comboTimer = 0;
+    this.huntTime = 0;
+    this.debt = 0;
+    this.overchargeReady = true;
+    this.dashMax = 1.1;
     if (this.has('vitality')) this.maxHp += 8;
   }
 }
@@ -718,6 +767,20 @@ export class Enemy {
       this.mesh = createZealotMesh();
       this.height = 1.7;
       this.fuse = false;
+    } else if (type === 'archer') {
+      this.maxHp = 82 * (opts.hpMul || 1);
+      this.speed = 1.7;
+      this.damage = 16;
+      this.mesh = createArcherMesh();
+      this.height = 1.8;
+      this.prefer = 8;
+    } else if (type === 'mirror') {
+      this.maxHp = 92 * (opts.hpMul || 1);
+      this.speed = 2.5;
+      this.damage = 12;
+      this.mesh = createMirrorMesh();
+      this.height = 1.8;
+      this.teleportCd = 4;
     } else if (type === 'totem') {
       this.maxHp = 120;
       this.speed = 0;
@@ -810,6 +873,8 @@ export class Enemy {
     else if (this.type === 'monk') this.updateMonk(dt, dist, dir, toP, speedMul);
     else if (this.type === 'widow') this.updateWidow(dt, dist, dir, toP, speedMul);
     else if (this.type === 'zealot') this.updateZealot(dt, dist, dir, toP, speedMul);
+    else if (this.type === 'archer') this.updateArcher(dt, dist, dir, toP, speedMul);
+    else if (this.type === 'mirror') this.updateMirror(dt, dist, dir, toP, speedMul);
 
     this.mesh.position.copy(this.pos);
     this.mesh.position.y = Math.sin(this.game.time * 4 + this.id) * 0.02;
@@ -868,6 +933,63 @@ export class Enemy {
         const d = target.sub(this.pos); d.y = 0;
         this.game.spawnEnemyProjectile(this.pos.clone().setY(1.4), d, this.damage, 0x6fd2ff);
         this.game.audio.play('ice', { pitch: 0.7 });
+      }
+    }
+    if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  updateArcher(dt, dist, dir, toP, speedMul) {
+    this.stateT += dt;
+    this.facing = Math.atan2(dir.x, dir.z);
+    if (this.state === 'idle') {
+      if (dist > this.prefer + 2) this.pos.addScaledVector(dir, this.speed * speedMul * dt);
+      else if (dist < this.prefer - 2) this.pos.addScaledVector(dir, -this.speed * speedMul * dt);
+      if (this.cooldown <= 0 && dist < 13) {
+        this.state = 'cast'; this.stateT = 0; this.cooldown = 2.8;
+        this.lockTarget = this.game.player.pos.clone();
+        const mid = this.pos.clone().lerp(this.lockTarget, 0.5);
+        this.game.vfx.telegraphRect(mid, 0.45, this.pos.distanceTo(this.lockTarget), 0.9, this.facing);
+        this.game.audio.play('slash', { pitch: 1.4 });
+      }
+    } else if (this.state === 'cast') {
+      if (this.stateT > 0.9) {
+        this.state = 'idle'; this.stateT = 0;
+        const d = this.lockTarget.clone().sub(this.pos).setY(0).normalize();
+        this.game.spawnEnemyProjectile(this.pos.clone().setY(1.35), d, this.damage, 0xe8e2d6, 16);
+        this.game.audio.play('chain', { pitch: 1.6 });
+      }
+    }
+    if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  updateMirror(dt, dist, dir, toP, speedMul) {
+    this.stateT += dt;
+    this.facing = Math.atan2(dir.x, dir.z);
+    this.teleportCd -= dt;
+    if (this.teleportCd <= 0 && dist < 11) {
+      this.teleportCd = 6;
+      const q = this.game.player.pos.clone().add(new THREE.Vector3(rand(-5, 5), 0, rand(-5, 5)));
+      q.x = clamp(q.x, -12, 12); q.z = clamp(q.z, -12, 12);
+      this.game.vfx.burst(this.pos, [0xb36bff, 0xffffff], 20, { speed: 4, life: 0.5, size: 1.1 });
+      this.pos.copy(q);
+      this.game.vfx.burst(q, [0xb36bff, 0xffffff], 20, { speed: 4, life: 0.5, size: 1.1 });
+    }
+    if (this.state === 'idle') {
+      if (dist > 4.5) this.pos.addScaledVector(dir, this.speed * speedMul * dt);
+      else if (dist < 2.5) this.pos.addScaledVector(dir, -this.speed * speedMul * dt);
+      if (this.cooldown <= 0) {
+        this.state = 'cast'; this.stateT = 0; this.cooldown = 2.6;
+        this.game.vfx.telegraphCircle(this.pos, 1.5, 0.6, 0xffc24a);
+      }
+    } else if (this.state === 'cast') {
+      if (this.stateT > 0.6) {
+        this.state = 'idle'; this.stateT = 0;
+        const base = Math.atan2(dir.x, dir.z);
+        for (const off of [-0.22, 0, 0.22]) {
+          const a = base + off;
+          this.game.spawnEnemyProjectile(this.pos.clone().setY(1.2), new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), this.damage, 0xb36bff, 9);
+        }
+        this.game.audio.play('fan', { pitch: 1.2 });
       }
     }
     if (this.cooldown > 0) this.cooldown -= dt;
@@ -1026,8 +1148,8 @@ export class Boss {
     this.isBoss = true;
     this.type = 'boss';
     this.variant = opts.variant || 'pendulum';
-    this.name = this.variant === 'plague' ? '疫潮圣母' : '钟摆主教';
-    this.subtitle = this.variant === 'plague' ? 'PLAGUE MATRON' : 'BISHOP OF THE PENDULUM';
+    this.name = this.variant === 'plague' ? '疫潮圣母' : this.variant === 'collector' ? '无面收藏家' : this.variant === 'eye' ? '卡尔杜恩之眼' : '钟摆主教';
+    this.subtitle = this.variant === 'plague' ? 'PLAGUE MATRON' : this.variant === 'collector' ? 'THE FACELESS COLLECTOR' : this.variant === 'eye' ? 'THE EYE OF KALDUN' : 'BISHOP OF THE PENDULUM';
     this.pos = pos.clone();
     this.radius = this.variant === 'plague' ? 1.7 : 1.6;
     this.height = 4.4;
@@ -1063,6 +1185,8 @@ export class Boss {
     this.bar = null;
     this.totemsUsed = false;
     this.drownDone = false;
+    this.stealUsed = false;
+    this.collapseUsed = false;
     this.game.audio.play('boss');
     this.game.vfx.shake(0.4);
     this.intro();
@@ -1073,7 +1197,7 @@ export class Boss {
     this.game.vfx.ring(this.pos, 0xffc24a, { from: 0.5, to: 12, life: 1.2, opacity: 1 });
     this.game.vfx.burst(this.pos, [0xffc24a, 0xffffff], 60, { speed: 6, life: 1.2, size: 1.4, gravity: -1 });
     this.game.ui.setBossBar(this);
-    this.game.toast(this.variant === 'plague' ? '疫潮圣母 · 溺亡的摇篮' : '钟摆主教 · 第一声钟鸣');
+    this.game.toast(this.variant === 'plague' ? '疫潮圣母 · 溺亡的摇篮' : this.variant === 'collector' ? '无面收藏家 · 你的技能归我了' : this.variant === 'eye' ? '卡尔杜恩之眼 · 凝视开始' : '钟摆主教 · 第一声钟鸣');
   }
 
   update(dt) {
@@ -1133,6 +1257,8 @@ export class Boss {
 
   chooseAttack() {
     if (this.variant === 'plague') { this.plagueChoose(); return; }
+    if (this.variant === 'collector') { this.collectorChoose(); return; }
+    if (this.variant === 'eye') { this.eyeChoose(); return; }
     const opts = this.phase === 1 ? ['sweep', 'bells'] : this.phase === 2 ? ['sweep', 'bells', 'chain', 'summon'] : ['sweep', 'bells', 'chain'];
     let pick = choice(opts);
     if (pick === 'summon' && this.summoned) pick = 'bells';
@@ -1142,6 +1268,32 @@ export class Boss {
     else if (pick === 'bells') this.doBells();
     else if (pick === 'chain') this.doChain();
     else if (pick === 'summon') this.doSummon();
+  }
+
+  collectorChoose() {
+    const opts = this.phase === 1 ? ['burst', 'slash'] : this.phase === 2 ? ['burst', 'slash', 'cages', 'steal'] : ['burst', 'cages', 'steal', 'adds'];
+    let pick = choice(opts);
+    if (pick === 'steal' && this.stealUsed) pick = 'cages';
+    if (pick === 'adds' && this.summoned) pick = 'burst';
+    this.attackCount++;
+    if (pick === 'burst') this.doMirrorBurst();
+    else if (pick === 'slash') this.doGallerySlash();
+    else if (pick === 'cages') this.doCages();
+    else if (pick === 'steal') this.doSteal();
+    else if (pick === 'adds') this.doCollectorAdds();
+  }
+
+  eyeChoose() {
+    const opts = this.phase === 1 ? ['gaze', 'meteors'] : this.phase === 2 ? ['gaze', 'meteors', 'gravity', 'echo'] : ['gaze', 'meteors', 'gravity', 'collapse'];
+    let pick = choice(opts);
+    if (pick === 'collapse' && this.collapseUsed) pick = 'meteors';
+    if (pick === 'echo' && this.summoned) pick = 'gaze';
+    this.attackCount++;
+    if (pick === 'gaze') this.doGaze();
+    else if (pick === 'meteors') this.doMeteors();
+    else if (pick === 'gravity') this.doGravity();
+    else if (pick === 'echo') this.doMemoryEcho();
+    else if (pick === 'collapse') this.doCollapse();
   }
 
   plagueChoose() {
@@ -1374,6 +1526,176 @@ export class Boss {
     this.game.schedule(3.7, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.4; });
   }
 
+  doMirrorBurst() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.7;
+    this.game.audio.play('chain', { pitch: 0.7 });
+    this.game.toast('镜面弹幕 · 穿过缺口');
+    this.game.vfx.ring(this.pos, 0xb36bff, { from: 2, to: 12, life: 0.8, opacity: 0.45 });
+    this.game.schedule(0.8, () => {
+      for (let i = 0; i < 12; i++) {
+        if (i % 4 === 0) continue;
+        const a = (i / 12) * TAU;
+        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+        this.game.spawnEnemyProjectile(this.pos.clone().setY(1.8), dir, 11, 0xb36bff);
+      }
+      this.game.vfx.ring(this.pos, 0xb36bff, { from: 0.5, to: 3, life: 0.3 });
+      this.game.audio.play('fan', { pitch: 0.8 });
+    });
+    this.game.schedule(1.8, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doGallerySlash() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.6;
+    const toP = this.game.player.pos.clone().sub(this.pos);
+    const ang = Math.atan2(toP.x, toP.z);
+    this.game.toast('画框斩 · 离开正面');
+    this.game.vfx.sector(this.pos, 6.2, ang - 0.6, 1.2, 0xffc24a, 0.75, 0.14);
+    this.game.vfx.sector(this.pos, 6.2, ang - 0.6, 1.2, 0xffc24a, 0.75, 0.3, 0.95);
+    this.game.schedule(0.8, () => {
+      const p = this.game.player;
+      const d = p.pos.distanceTo(this.pos);
+      const a = Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
+      if (d < 6.2 && Math.abs(angleDelta(ang, a)) < 0.6) p.takeDamage(24, '画框斩');
+      this.game.vfx.slash(this.pos, new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)), 0xb36bff, { radius: 5.8, arc: 1.2, life: 0.25 });
+      this.game.audio.play('slash', { pitch: 0.7 });
+    });
+    this.game.schedule(1.7, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 1.9; });
+  }
+
+  doCages() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.9;
+    this.game.toast('镜框牢笼 · 离开方框');
+    for (let i = 0; i < 3; i++) {
+      const p = this.game.player.pos.clone().add(new THREE.Vector3(rand(-5, 5), 0, rand(-5, 5)));
+      p.x = clamp(p.x, -11, 11); p.z = clamp(p.z, -11, 11);
+      this.game.vfx.telegraphCircle(p, 2.2, 0.85, 0xffc24a);
+      this.game.schedule(0.95, () => {
+        this.game.vfx.ring(p, 0xb36bff, { from: 0.4, to: 2.4, life: 0.3 });
+        this.game.vfx.pillar(p, 0xb36bff, 4, 0.35);
+        if (this.game.player.pos.distanceTo(p) < 2.2 + this.game.player.radius) this.game.player.takeDamage(18, '镜框牢笼');
+      });
+    }
+    this.game.schedule(2.0, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.1; });
+  }
+
+  doSteal() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.3;
+    this.stealUsed = true;
+    const slots = ['q', 'e', 'c'];
+    const slot = choice(slots);
+    const p = this.game.player;
+    const label = p.skillDefs && p.skillDefs[slot] ? p.skillDefs[slot].name : slot;
+    this.game.toast(`收藏家窃取了「${label}」· 8 秒`);
+    this.game.vfx.beam(this.pos.clone().setY(2.2), new THREE.Vector3(p.pos.x, 1.2, p.pos.z), 0xb36bff, 0.12, 0.5);
+    this.game.audio.play('chain');
+    p.cd[slot] = 999;
+    this.game.schedule(8, () => { p.cd[slot] = 0; });
+    this.game.schedule(1.4, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.0; });
+  }
+
+  doCollectorAdds() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    this.summoned = true;
+    this.game.toast('收藏家展开画廊 · 增援出现');
+    this.game.schedule(1.0, () => {
+      for (let i = 0; i < 2; i++) {
+        const a = (i / 2) * Math.PI + this.facing;
+        const q = this.pos.clone().add(new THREE.Vector3(Math.cos(a) * 4.5, 0, Math.sin(a) * 4.5));
+        q.x = clamp(q.x, -12, 12); q.z = clamp(q.z, -12, 12);
+        this.game.spawnEnemy('acolyte', q, { hpMul: 0.8, summoned: true });
+        this.game.vfx.burst(q, [0xb36bff, 0xffffff], 20, { speed: 3, life: 0.6, size: 1.2 });
+      }
+    });
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
+  doGaze() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    const toP = this.game.player.pos.clone().sub(this.pos);
+    const ang = Math.atan2(toP.x, toP.z);
+    this.game.audio.play('boss');
+    this.game.toast('凝视射线 · 离开金色扇区');
+    this.game.vfx.sector(this.pos, 15, ang - 1.1, 2.2, 0xffc24a, 1.1, 0.14);
+    this.game.vfx.sector(this.pos, 15, ang - 1.1, 2.2, 0xffc24a, 1.1, 0.38, 0.96);
+    this.game.schedule(1.15, () => {
+      const p = this.game.player;
+      const a = Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
+      if (Math.abs(angleDelta(ang, a)) < 1.1 && p.pos.distanceTo(this.pos) < 15) p.takeDamage(28, '凝视射线');
+      this.game.vfx.pillar(this.pos, 0xffe2a0, 12, 0.5);
+      this.game.vfx.shake(0.35);
+    });
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
+  doMeteors() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.2;
+    this.game.toast('星骸雨 · 六次落点');
+    for (let i = 0; i < 6; i++) {
+      const p = this.game.player.pos.clone().add(new THREE.Vector3(rand(-6, 6), 0, rand(-6, 6)));
+      p.x = clamp(p.x, -11, 11); p.z = clamp(p.z, -11, 11);
+      this.game.vfx.telegraphCircle(p, 2.0, 0.9, 0xffc24a);
+      this.game.schedule(0.95, () => {
+        this.game.vfx.pillar(p, 0xffe2a0, 8, 0.3);
+        this.game.vfx.ring(p, 0xffd27a, { from: 0.3, to: 2.0, life: 0.25 });
+        if (this.game.player.pos.distanceTo(p) < 2.0 + this.game.player.radius) this.game.player.takeDamage(16, '星骸雨');
+      });
+    }
+    this.game.schedule(2.3, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.1; });
+  }
+
+  doGravity() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 1.9;
+    this.game.toast('重力井 · 向外走');
+    this.game.vfx.ring(this.pos, 0xffd27a, { from: 1, to: 9, life: 1.2, opacity: 0.5 });
+    this.game.schedule(0.9, () => {
+      const p = this.game.player;
+      if (p.pos.distanceTo(this.pos) < 9) {
+        const dir = this.pos.clone().sub(p.pos).setY(0).normalize();
+        p.pos.addScaledVector(dir, 4.0);
+        p.takeDamage(18, '重力井');
+      }
+      this.game.vfx.ring(this.pos, 0xffd27a, { from: 0.4, to: 9, life: 0.4, opacity: 0.9 });
+      this.game.vfx.shake(0.25);
+      this.game.audio.play('slam');
+    });
+    this.game.schedule(2.0, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.3; });
+  }
+
+  doMemoryEcho() {
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 2.0;
+    this.summoned = true;
+    this.game.toast('记忆回响 · 你的影子站了起来');
+    this.game.schedule(1.1, () => {
+      for (let i = 0; i < 2; i++) {
+        const q = this.pos.clone().add(new THREE.Vector3(rand(-5, 5), 0, rand(-3, 3)));
+        q.x = clamp(q.x, -12, 12); q.z = clamp(q.z, -12, 12);
+        this.game.spawnEnemy('acolyte', q, { hpMul: 1.0, summoned: true });
+        this.game.vfx.burst(q, [0xffd27a, 0xffffff], 24, { speed: 4, life: 0.7, size: 1.3 });
+      }
+    });
+    this.game.schedule(2.1, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.2; });
+  }
+
+  doCollapse() {
+    this.collapseUsed = true;
+    this.state = 'cast'; this.stateT = 0; this.castDuration = 3.4;
+    this.game.audio.play('boss');
+    this.game.toast('终焉之瞳 · 平台在坍塌');
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const p = new THREE.Vector3(Math.cos(a) * 7.2, 0, Math.sin(a) * 7.2);
+      this.game.schedule(0.3 + i * 0.3, () => {
+        this.game.vfx.telegraphCircle(p, 2.2, 0.55, 0xffc24a);
+        this.game.schedule(0.55, () => {
+          this.game.vfx.pillar(p, 0xffe2a0, 9, 0.4);
+          this.game.vfx.ring(p, 0xffd27a, { from: 0.3, to: 2.2, life: 0.3 });
+          if (this.game.player.pos.distanceTo(p) < 2.2 + this.game.player.radius) this.game.player.takeDamage(22, '终焉之瞳');
+        });
+      });
+    }
+    this.game.schedule(3.5, () => { this.state = 'idle'; this.stateT = 0; this.cooldown = 2.4; });
+  }
+
   bellSequence() {
     this.bellDone = true;
     this.state = 'cast'; this.stateT = 0; this.castDuration = 3.4;
@@ -1447,6 +1769,8 @@ export class Boss {
       : (n === 2 ? '钟摆主教 · 第二阶段' : '钟摆主教 · 终末钟鸣'));
     this.game.ui.setBossPhase(n);
     if (n === 3 && this.variant === 'plague') this.game.schedule(1.8, () => this.doDrown());
+    else if (n === 3 && this.variant === 'eye') this.game.schedule(1.8, () => this.doCollapse());
+    else if (n === 3 && this.variant === 'collector') this.game.schedule(1.4, () => this.doCollectorAdds());
     else if (n === 3 && !this.bellDone) this.game.schedule(1.8, () => this.bellSequence());
   }
 

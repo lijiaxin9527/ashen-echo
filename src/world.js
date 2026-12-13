@@ -233,36 +233,42 @@ export function createMonkMesh() {
 
 export function createBossMesh(variant = 'pendulum') {
   const plague = variant === 'plague';
+  const collector = variant === 'collector';
+  const isEye = variant === 'eye';
+  const robeC = plague ? 0x1e3326 : collector ? 0x2a1f3a : isEye ? 0x3a3020 : 0x241a2c;
+  const trimC = plague ? 0x5a7a3a : collector ? 0x8a6a3c : isEye ? 0xc9a063 : 0x6e532e;
+  const maskC = plague ? 0xcfe0c0 : collector ? 0xe0d4c0 : isEye ? 0xfff0c8 : 0xd8cbb2;
+  const eyeC = plague ? 0x9fe05a : collector ? 0xb36bff : isEye ? 0xffffff : 0xffd27a;
   const g = new THREE.Group();
   g.add(shadowDisk(1.5, 0.5));
-  const robe = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.7, 8), mat(plague ? 0x1e3326 : 0x241a2c, { roughness: 1 }));
+  const robe = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.7, 8), mat(robeC, { roughness: 1 }));
   robe.position.y = 1.35;
   g.add(robe);
-  const robeTrim = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.25, 8), mat(plague ? 0x5a7a3a : 0x6e532e, { metalness: 0.6, emissive: plague ? 0x1a3a0a : 0x2a1a05, emissiveIntensity: 0.5 }));
+  const robeTrim = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.25, 8), mat(trimC, { metalness: 0.6, emissive: plague ? 0x1a3a0a : 0x2a1a05, emissiveIntensity: 0.5 }));
   robeTrim.position.y = 0.18;
   g.add(robeTrim);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.7), mat(plague ? 0x29402e : 0x332438));
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.7), mat(plague ? 0x29402e : collector ? 0x382a48 : isEye ? 0x4a3e28 : 0x332438));
   torso.position.y = 2.5;
   g.add(torso);
   for (const sx of [-1, 1]) {
-    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.6), mat(plague ? 0x3a5a2a : 0x4a3420, { metalness: 0.6 }));
+    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.6), mat(plague ? 0x3a5a2a : collector ? 0x5a3a6a : isEye ? 0x8a6a3c : 0x4a3420, { metalness: 0.6 }));
     pauldron.position.set(0.78 * sx, 2.85, 0);
     pauldron.rotation.z = 0.2 * sx;
     g.add(pauldron);
   }
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.5), mat(plague ? 0xcfe0c0 : 0xd8cbb2));
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.5), mat(maskC));
   head.position.y = 3.25;
   g.add(head);
   const mask = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.46, 0.06), mat(0xe6dcc6, { metalness: 0.3 }));
   mask.position.set(0, 3.25, 0.27);
   g.add(mask);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(0x000000, { emissive: plague ? 0x9fe05a : 0xffd27a, emissiveIntensity: 3.4 }));
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(0x000000, { emissive: eyeC, emissiveIntensity: 3.4 }));
   eye.position.set(0, 3.27, 0.31);
   g.add(eye);
-  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.12, 8), mat(plague ? 0x16241a : 0x1c1422));
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.12, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : 0x1c1422));
   hatBrim.position.y = 3.58;
   g.add(hatBrim);
-  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.0, 8), mat(plague ? 0x16241a : 0x1c1422));
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.0, 8), mat(plague ? 0x16241a : collector ? 0x1a1424 : isEye ? 0x2a2418 : 0x1c1422));
   hat.position.y = 4.12;
   g.add(hat);
 
@@ -587,5 +593,59 @@ export function createTotemMesh() {
   ring.position.y = 1.65;
   g.add(ring);
   g.userData.parts = { orb, ring };
+  return g;
+}
+
+export function createArcherMesh() {
+  const g = new THREE.Group();
+  g.add(shadowDisk(0.4, 0.34));
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.9, 5), mat(0x5a4a3a));
+  body.position.y = 0.85;
+  g.add(body);
+  const rib = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.2), mat(0x8a7a62));
+  rib.position.y = 1.05;
+  g.add(rib);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 6), mat(0xc9b08a));
+  skull.position.y = 1.45;
+  g.add(skull);
+  const eyeMat = mat(0x000000, { emissive: 0xffd27a, emissiveIntensity: 3 });
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 5, 4), eyeMat);
+    eye.position.set(0.06 * sx, 1.47, 0.16);
+    g.add(eye);
+  }
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 4, 14, Math.PI), mat(0x6a4a2a));
+  bow.position.set(0.42, 1.0, 0.1);
+  bow.rotation.z = -Math.PI / 2;
+  g.add(bow);
+  const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.76, 3), mat(0xd8cbb2));
+  string.position.set(0.42, 1.0, 0.1);
+  g.add(string);
+  g.userData.parts = { bow, skull };
+  return g;
+}
+
+export function createMirrorMesh() {
+  const g = new THREE.Group();
+  g.add(shadowDisk(0.42, 0.34));
+  const robe = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.35, 7), mat(0x3a2a4a, { roughness: 1 }));
+  robe.position.y = 0.7;
+  g.add(robe);
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.23, 7, 6), mat(0x241a30));
+  hood.position.y = 1.42;
+  g.add(hood);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.15, 12), mat(0x05070a));
+  face.position.set(0, 1.42, 0.22);
+  g.add(face);
+  const eyeMat = mat(0x000000, { emissive: 0xb36bff, emissiveIntensity: 3 });
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 5, 4), eyeMat);
+    eye.position.set(0.05 * sx, 1.44, 0.27);
+    g.add(eye);
+  }
+  const shard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), mat(0xd8cbb2, { metalness: 0.6, emissive: 0x4a2a6a, emissiveIntensity: 0.6 }));
+  shard.position.set(0.38, 1.0, 0.1);
+  g.add(shard);
+  g.userData.parts = { shard };
   return g;
 }
