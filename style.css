@@ -60,6 +60,12 @@ p{margin:8px 0}
 .unlock.locked{opacity:.45;cursor:not-allowed}
 
 .kit-desc{font-size:10.5px;color:var(--muted);letter-spacing:.06em;margin-top:7px;line-height:1.6}
+.weapons-wrap{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:18px;font-size:11px;color:var(--muted);letter-spacing:.12em}
+.weapons{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.weapon-btn{border:1px solid var(--line);background:rgba(10,12,16,.6);color:var(--muted);padding:6px 10px;font-size:10.5px;cursor:pointer;border-radius:2px;letter-spacing:.04em}
+.weapon-btn b{font-family:var(--serif);color:var(--gold);font-size:12px;margin-right:4px}
+.weapon-btn:hover{border-color:var(--gold);color:var(--ink)}
+.weapon-btn.active{border-color:var(--gold);background:rgba(201,160,99,.16);color:var(--ink)}
 .contracts-wrap{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:16px;font-size:11px;color:var(--muted);letter-spacing:.12em}
 .contracts{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
 .contract{width:26px;height:26px;border:1px solid var(--line);background:rgba(10,12,16,.6);color:var(--muted);font-size:10px;cursor:pointer;border-radius:2px}

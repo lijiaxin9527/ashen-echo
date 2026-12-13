@@ -4,6 +4,32 @@ import { createPlayerMesh, createThrallMesh, createAcolyteMesh, createMonkMesh, 
 
 const BOUND = 13.4;
 
+export const WEAPONS = {
+  greatsword: {
+    id: 'greatsword', name: '裂钟巨剑', glyph: '剑', desc: '均衡三段，第三段击退',
+    dmg: [19, 22, 34], dur: [0.28, 0.28, 0.40], range: [2.5, 2.5, 3.2], arc: [1.0, 1.0, 1.5],
+    lunge: [1.6, 1.6, 2.2], color: 0xcfc6b4, edge: 0xffb060,
+  },
+  dual: {
+    id: 'dual', name: '双刃', glyph: '双', desc: '高速低伤，宽幅二连',
+    dmg: [10, 11, 18], dur: [0.18, 0.18, 0.26], range: [2.2, 2.2, 2.6], arc: [1.2, 1.2, 1.6],
+    lunge: [1.2, 1.2, 1.6], color: 0xe8c87a, edge: 0xffe2a0,
+  },
+  crossbow: {
+    id: 'crossbow', name: '手弩', glyph: '弩', desc: '远程射击，第三段三连发',
+    dmg: [18, 18, 26], dur: [0.30, 0.30, 0.42], ranged: true, speed: 22, color: 0x9a7b45,
+  },
+  staff: {
+    id: 'staff', name: '法杖', glyph: '杖', desc: '远程元素弹，命中爆炸',
+    dmg: [16, 16, 30], dur: [0.34, 0.34, 0.46], ranged: true, speed: 16, explode: 2.2, color: 0x6fd2ff,
+  },
+  mace: {
+    id: 'mace', name: '链锤', glyph: '锤', desc: '大范围重击，强击退',
+    dmg: [26, 28, 42], dur: [0.40, 0.40, 0.56], range: [3.0, 3.0, 3.8], arc: [2.2, 2.2, 2.8],
+    lunge: [1.0, 1.0, 1.2], color: 0x8a8a96, edge: 0xffd27a,
+  },
+};
+
 export class Player {
   constructor(game, pos) {
     this.game = game;
@@ -49,6 +75,8 @@ export class Player {
     this.cd = { q: 0, e: 0, c: 0 };
     this.cdMax = { q: 7, e: 5, c: 6 };
     this.kit = 'ember';
+    this.weaponId = 'greatsword';
+    this.weapon = WEAPONS.greatsword;
     this.shield = 0;
     this.shieldTime = 0;
     this.flash = 0;
@@ -266,16 +294,46 @@ export class Player {
     }
   }
 
+  applyWeapon(id) {
+    const w = WEAPONS[id] || WEAPONS.greatsword;
+    this.weaponId = w.id;
+    this.weapon = w;
+    const p = this.mesh.userData.parts;
+    if (!p) return;
+    const ranged = !!w.ranged;
+    if (p.blade) {
+      p.blade.visible = !ranged;
+      p.blade.scale.z = w.id === 'mace' ? 0.45 : w.id === 'dual' ? 0.72 : 1;
+      p.blade.material.color.setHex(w.color);
+    }
+    if (p.edge) {
+      p.edge.visible = !ranged && w.id !== 'mace';
+      p.edge.material.emissive.setHex(w.edge || 0xffb060);
+    }
+    if (p.guard) p.guard.visible = !ranged;
+    if (p.offBlade) p.offBlade.visible = w.id === 'dual';
+    if (p.crossbow) p.crossbow.visible = w.id === 'crossbow';
+    if (p.staff) p.staff.visible = w.id === 'staff';
+    if (p.maceHead) p.maceHead.visible = w.id === 'mace';
+  }
+
   startAttack(index) {
+    const w = this.weapon || WEAPONS.greatsword;
     this.attackIndex = index;
-    this.attackDur = index === 2 ? 0.4 : 0.28;
+    this.attackDur = w.dur[index] || 0.3;
     this.attackTimer = this.attackDur;
     this.attackHit = false;
     this.attackQueued = false;
     this.game.audio.play('slash', { pitch: 1 + index * 0.08 });
-    const d = index === 2 ? 2.2 : 1.6;
-    this.vel.addScaledVector(this.aim, d);
-    this.game.vfx.slash(this.pos, this.aim, index === 2 ? 0xffd27a : 0xe8e2d6, { radius: index === 2 ? 3.4 : 2.7, arc: index === 2 ? 2.4 : 2.0, life: 0.18 });
+    const lunge = w.lunge ? w.lunge[index] : (w.ranged ? 0.2 : 1.6);
+    this.vel.addScaledVector(this.aim, lunge);
+    if (w.ranged) {
+      this.game.vfx.burst(this.pos.clone().addScaledVector(this.aim, 0.6).setY(1.2), [w.color, 0xffffff], 6, { speed: 2, life: 0.2, size: 0.8, dir: this.aim });
+    } else {
+      const radius = w.range ? w.range[index] : 2.7;
+      const arc = w.arc ? w.arc[index] : 2.0;
+      this.game.vfx.slash(this.pos, this.aim, index === 2 ? 0xffd27a : 0xe8e2d6, { radius, arc, life: 0.18 });
+    }
   }
 
   queueAttack() {
@@ -290,8 +348,11 @@ export class Player {
   }
 
   hitEnemies() {
-    const range = this.attackIndex === 2 ? 3.2 : 2.5;
-    const half = this.attackIndex === 2 ? 1.5 : 1.0;
+    const w = this.weapon || WEAPONS.greatsword;
+    if (w.ranged) { this.fireBolts(w); return; }
+    const range = w.range ? w.range[this.attackIndex] : 2.5;
+    const half = (w.arc ? w.arc[this.attackIndex] : 2.0) / 2;
+    const baseDmg = w.dmg[this.attackIndex];
     let hit = false;
     for (const e of this.game.enemies) {
       if (!e.alive) continue;
@@ -301,9 +362,8 @@ export class Player {
       const ang = Math.abs(angleDelta(this.facing, Math.atan2(d.x, d.z)));
       if (ang > half) continue;
       hit = true;
-      const base = this.attackIndex === 2 ? 34 : (this.attackIndex === 1 ? 22 : 19);
       const crit = Math.random() < this.stats.crit;
-      const dmg = base * this.stats.damage * (crit ? this.stats.critMult : 1);
+      const dmg = baseDmg * this.stats.damage * (crit ? this.stats.critMult : 1);
       this.dealDamage(e, dmg, {
         crit,
         element: 'physical',
@@ -327,6 +387,24 @@ export class Player {
     if (this.has('burnBrand')) {
       // fire skills only, handled in damage element fire; nothing here
     }
+  }
+
+  fireBolts(w) {
+    const idx = this.attackIndex;
+    const count = w.id === 'crossbow' && idx === 2 ? 3 : 1;
+    const base = Math.atan2(this.aim.x, this.aim.z);
+    for (let i = 0; i < count; i++) {
+      const a = base + (count > 1 ? (i - (count - 1) / 2) * 0.1 : 0);
+      const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      const crit = Math.random() < this.stats.crit;
+      const dmg = w.dmg[idx] * this.stats.damage * (crit ? this.stats.critMult : 1);
+      this.game.spawnPlayerBolt(
+        this.pos.clone().addScaledVector(dir, 0.8).setY(1.15),
+        dir, dmg,
+        { color: w.color, speed: w.speed || 20, explode: w.explode || 0, crit, element: w.id === 'staff' ? 'fire' : 'physical' }
+      );
+    }
+    this.game.audio.play(w.id === 'staff' ? 'fire' : 'slash', { pitch: 1.2 });
   }
 
   dealDamage(enemy, amount, opts = {}) {

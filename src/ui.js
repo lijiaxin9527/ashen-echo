@@ -61,6 +61,20 @@ export class UI {
     }
   }
 
+  renderWeapons(weapons, selected, onPick) {
+    const wrap = document.getElementById('weapons');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    for (const w of weapons) {
+      const b = document.createElement('button');
+      b.className = 'weapon-btn' + (w.id === selected ? ' active' : '');
+      b.innerHTML = `<b>${w.glyph}</b>${w.name}`;
+      b.title = w.desc;
+      b.onclick = () => onPick(w.id);
+      wrap.appendChild(b);
+    }
+  }
+
   renderContracts(meta, onPick) {
     const wrap = document.getElementById('contracts');
     if (!wrap) return;

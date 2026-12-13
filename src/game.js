@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { TAU, clamp, rand, randInt, choice, shuffle, damp, formatTime, angleDelta } from './util.js';
 import { buildArena } from './world.js';
-import { Player, Enemy, Boss } from './entities.js';
+import { Player, Enemy, Boss, WEAPONS } from './entities.js';
 import { VFX } from './vfx.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
@@ -202,7 +202,7 @@ export class Game {
       const raw = localStorage.getItem(META_KEY);
       if (raw) { const m = JSON.parse(raw); return { ember: 0, best: 0, unlocks: [], ...m }; }
     } catch (e) {}
-    return { ember: 0, best: 0, unlocks: [], contract: 0 };
+    return { ember: 0, best: 0, unlocks: [], contract: 0, weapon: 'greatsword' };
   }
 
   saveMeta() {
@@ -218,6 +218,12 @@ export class Game {
   renderTitleMeta() {
     document.getElementById('meta-ember').textContent = Math.floor(this.meta.ember);
     document.getElementById('meta-depth').textContent = this.meta.best > 0 ? `第 ${this.meta.best} 间` : '未深入';
+    this.ui.renderWeapons(Object.values(WEAPONS), this.meta.weapon || 'greatsword', (id) => {
+      this.meta.weapon = id;
+      this.saveMeta();
+      this.audio.play('ui');
+      this.renderTitleMeta();
+    });
     this.ui.renderContracts(this.meta, (n) => {
       this.meta.contract = n;
       this.saveMeta();
@@ -284,6 +290,7 @@ export class Game {
 
   startRun(kit = 'ember') {
     this.lastKit = kit;
+    this.selectedWeapon = this.meta.weapon || 'greatsword';
     this.contract = this.meta.contract || 0;
     this.audio.unlock();
     this.audio.startAmbient();
@@ -301,6 +308,7 @@ export class Game {
     this.player.kit = kit;
     this.player.skillDefs = KITS[kit].skills;
     this.player.cdMax = { q: KITS[kit].skills.q.cd, e: KITS[kit].skills.e.cd, c: KITS[kit].skills.c.cd };
+    this.player.applyWeapon(this.selectedWeapon);
     this.ui.applyKit(KITS[kit]);
     if (this.meta.unlocks.includes('vitality')) {
       this.player.maxHp = 108;
@@ -437,6 +445,20 @@ export class Game {
     this.scene.add(m);
     const d = dir.clone().setY(0).normalize();
     this.projectiles.push({ mesh: m, pos: pos.clone(), vel: d.multiplyScalar(speed), damage, life: 4, color });
+  }
+
+  spawnPlayerBolt(pos, dir, damage, opts = {}) {
+    const color = opts.color || 0xffe2a0;
+    const geo = new THREE.SphereGeometry(0.14, 8, 6);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending }));
+    m.position.copy(pos);
+    this.scene.add(m);
+    const d = dir.clone().setY(0).normalize();
+    this.projectiles.push({
+      mesh: m, pos: pos.clone(), vel: d.multiplyScalar(opts.speed || 20),
+      damage, life: 1.1, friendly: true, pierce: new Set(), dieOnHit: !opts.explode,
+      explode: opts.explode || 0, element: opts.element || 'physical', crit: !!opts.crit, color,
+    });
   }
 
   spawnSwordWave(pos, dir, damage) {
@@ -839,9 +861,18 @@ export class Game {
           if (!e.alive || p.pierce.has(e)) continue;
           if (p.pos.distanceTo(e.pos.clone().setY(p.pos.y)) < 1.0 + e.radius) {
             p.pierce.add(e);
-            const crit = Math.random() < this.player.stats.crit;
-            e.takeDamage(p.damage * (crit ? this.player.stats.critMult : 1), { crit, element: 'physical', from: this.player.pos, knockback: 2 });
-            this.vfx.burst(e.pos, [0xffe2a0, 0xffffff], 8, { speed: 4, life: 0.3, size: 1 });
+            e.takeDamage(p.damage, { crit: p.crit, element: p.element || 'physical', from: this.player.pos, knockback: 1.2 });
+            this.vfx.burst(e.pos, [p.color || 0xffe2a0, 0xffffff], 8, { speed: 4, life: 0.3, size: 1 });
+            if (p.explode) {
+              this.vfx.ring(e.pos, p.color || 0xffd27a, { from: 0.3, to: p.explode, life: 0.3 });
+              this.vfx.burst(e.pos, [p.color || 0xffd27a, 0xffffff], 20, { speed: 5, life: 0.4, size: 1.2 });
+              for (const o of this.enemies) {
+                if (o !== e && o.alive && o.pos.distanceTo(e.pos) < p.explode) {
+                  o.takeDamage(p.damage * 0.6, { element: p.element || 'fire', from: e.pos });
+                }
+              }
+            }
+            if (p.dieOnHit) p.life = 0;
           }
         }
       } else if (!dead) {
